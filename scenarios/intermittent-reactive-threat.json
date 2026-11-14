@@ -1,0 +1,34 @@
+{
+  "id": "intermittent-reactive-threat",
+  "name": "Intermittent reactive threat",
+  "mode": "map",
+  "preset": true,
+  "description": "Diagonal transit through a reactive (triangle, NLOS) jammer. Replay starts at row 1900, where the jammer is idle for ~75 s before activating.",
+  "benign_recording": "data_benign_3.csv",
+  "uav_speed_kmh": 120,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "waypoints": [
+    {
+      "x": 4,
+      "y": 5
+    },
+    {
+      "x": 26,
+      "y": 15
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Reactive triangle",
+      "x": 15,
+      "y": 10,
+      "radius_km": 4,
+      "recording": "reactive_jammer_triangle_NLOS.csv",
+      "start_row": 1900
+    }
+  ]
+}

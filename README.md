@@ -7,11 +7,13 @@ Multi-Agent Anti-Jamming System for UAV Communication. This is a simulation-base
 | Component | Status |
 |---|---|
 | Agent 1: Jammer Detection | v1 implemented and tested |
-| Agent 2: Navigation Recovery | Planned |
+| Agent 2: Navigation Recovery | v1 implemented and tested (GPS/INS EKF) |
 | Agent 3: Communication Recovery | Planned |
 | Agent 4: Decision and Coordination | Planned |
-| Simulation environment | Planned |
-| Dashboard | Proposed (Streamlit) |
+| Simulation environment | Implemented (scenario-driven replay of JamShield data; map and timeline modes) |
+| Multi-agent orchestration | Framework implemented; Agents 1–2 live, Agents 3–4 OFFLINE |
+| Operations console | Implemented (FastAPI + web console with scenario builder) |
+| Research dashboard | Implemented (Streamlit): Agent 1 analysis pages |
 
 ## Agent 1: Jammer Detection (v1)
 
@@ -51,6 +53,101 @@ venv\Scripts\python.exe -m src.agents.jammer_detection_agent         # train/loa
 
 Note: `python -m src.agents.jammer_detection` reruns the original baseline and overwrites `results/jammer_detection/scenario_fold_results.csv` and `models/jammer_detection_rf.joblib`.
 
+## Operations console (main demo)
+
+```powershell
+venv\Scripts\python.exe -m src.backend.app
+```
+
+Then open **http://localhost:8000**. This is a dark command-and-control style console with two views.
+
+**OPERATIONS:** pick a scenario, press START, and watch:
+- the UAV fly across a tactical map with jammer zones;
+- live link telemetry (noise floor, attack probability, SINR);
+- the agent status board;
+- the recovery-action panel;
+- a ground-truth vs detection timeline;
+- the event log.
+
+When the mission ends, an after-action report appears (exportable as JSON).
+
+**SCENARIO BUILDER:** create, edit and save scenarios in either mode:
+- **Map mission:** place waypoints, the GCS and jammer zones, each zone with its own JamShield jamming recording, radius and replay start row.
+- **Timeline:** a sequence of benign and jamming phases while the UAV loiters.
+
+Scenarios are stored as JSON in `scenarios/`. The eight built-in presets are read-only; use "Save as" to copy one. Each jammer zone can jam the **comm link**, **GPS** (with its own GPS radius), or both. Timeline phases can be marked "GPS jammed".
+
+### How the simulation works
+Each tick (default 1 s, one poll):
+1. The UAV flies its route (straight legs joined by coordinated 30°-bank turns) or its loiter orbit.
+2. The engine decides the comm-link condition: inside a comm-jammer zone or jamming phase, the jamming recording; otherwise the benign recording. It takes the next **real JamShield row** for that condition.
+3. It simulates **IMU samples (10 Hz)** and one **GPS epoch**. GPS signal strength (C/N0) drops near GPS jammers.
+4. The orchestrator runs Agent 1 → Agents 2 and 3 → Agent 4.
+
+### Modelling notes
+- The map is a notional km grid, not real geography.
+- Link data is replayed recorded data, not an RF propagation model.
+- Each jamming recording starts at a seeded random point (`seed`), unless a start row is set. Replaying from row 0 would always meet the jammer while it is still idle, because the recordings start before it switches on.
+- Inside random and reactive zones some polls are genuinely quiet (the jammer is off). The report shows these as "jammer-idle polls".
+- **GPS model:**
+  - C/N0 = min(45, 28 + 20·log₁₀(d / r_gps)) dB-Hz, so the GPS radius is where C/N0 reaches the 28 dB-Hz tracking threshold;
+  - fewer than 4 satellites means no fix;
+  - measurement noise grows as C/N0 falls.
+- **IMU and GPS errors are assumed typical consumer-grade MEMS and civil-GPS values.** Navigation is 2-D at constant altitude.
+- Agents 3–4 are **OFFLINE** until implemented. They produce no output, and the recovery panel reports "NO DECISION".
+
+### Tests
+```powershell
+venv\Scripts\python.exe tests\test_navigation.py
+venv\Scripts\python.exe tests\test_simulation.py
+venv\Scripts\python.exe tests\test_backend.py
+```
+
+## Agent 2: Navigation Recovery (v1)
+
+Agent 2 is a GPS/INS **extended Kalman filter** (`src/agents/navigation_recovery.py`).
+- **State:** 8 values: position, velocity, heading, accelerometer bias (×2), gyro bias.
+- **Prediction:** at the 10 Hz IMU rate.
+- **Update:** from GPS position and velocity at 1 Hz.
+
+It checks GPS quality itself, using a different mode for each situation:
+
+| Mode | Condition |
+|---|---|
+| **INS ONLY** | No fix, fewer than 4 satellites, or C/N0 < 28 dB-Hz |
+| **GPS DEGRADED** | C/N0 < 35 dB-Hz, with 3 dB hysteresis |
+
+A χ² innovation gate rejects GPS fixes that disagree with the filter. **Agent 1's jamming alarm tightens this gate** (99.9% → 99%) as an early warning. GPS is trusted again after 3 good fixes. Agent 2 reports its 95% error ellipse and a recommendation, for example "hold position / return to base" when the 95% bound exceeds 150 m. Agent 4 makes the decisions.
+
+**Evaluation** (`scripts/evaluate_navigation.py`, 50 seeds per cell, results in `results/navigation/`): end-of-outage horizontal error, straight path at 120 km/h.
+
+| GPS outage | Agent 2 (EKF), mean / 95th pct | Naive dead reckoning, mean | Hold last GPS fix |
+|---|---:|---:|---:|
+| 30 s | 2.9 / 4.9 m | 16 m | 1,000 m |
+| 60 s | 9.3 / 16.5 m | 68 m | 2,000 m |
+| 120 s | 38 / 67 m | 275 m | 4,000 m |
+| 180 s | 90 / 154 m | 623 m | 6,000 m |
+
+- **Uncertainty is honest:** the true error stayed inside the 95% bound in 96–100% of runs. Mean NEES was 1.9–2.5 against an ideal 2.0, so the filter is slightly optimistic on long outages.
+- **Recovery:** back under 10 m within 2 s of GPS returning.
+- **Turning paths:** similar results (`outage_summary.csv`).
+
+## Research dashboard (Agent 1 analysis)
+
+```powershell
+venv\Scripts\streamlit.exe run dashboard/app.py
+```
+
+This opens http://localhost:8501. Pages:
+- **Overview:** architecture, agent status and headline results.
+- **Live scenario replay:** play any recording poll by poll and watch Agent 1 decide.
+- **Jamming onset demo:** benign traffic followed by a jammer switching on, with detection delay.
+- **Evaluation results:** all experiments, per-scenario results, confusion matrices and the threshold trade-off.
+- **Why the baseline failed:** the diagnosis, step by step.
+- **Dataset explorer:** the 20 recordings and their features.
+
+The dashboard is display-only: it reads the saved model and result files and never trains or writes anything. The Inter font loads from Google Fonts; offline, it falls back to the system sans-serif.
+
 ## Using Agent 1
 
 ```python
@@ -68,6 +165,13 @@ agent.assess({
 ## Layout
 
 ```text
+frontend/                  operations console UI (index.html, css/, js/)
+scenarios/                 scenario JSON files (5 read-only presets + operator scenarios)
+src/backend/               FastAPI server (REST + websocket) for the console
+src/simulation/            recordings catalogue, scenario models, engine, after-action metrics
+src/orchestration/         agent adapters (Agent 1 live, 2–4 offline) and orchestrator
+tests/                     simulation and backend tests
+dashboard/                 Streamlit research dashboard (app.py, common.py, views/)
 data/                      JamShield CSVs (never modified)
 models/                    jammer_detection_rf.joblib (baseline), jammer_detection_rf_noise_v1.joblib (v1)
 results/jammer_detection/  scenario_fold_results.csv (baseline), diagnostics/, experiments/

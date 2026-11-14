@@ -1,0 +1,42 @@
+{
+  "id": "timeline-gps-outage-test",
+  "name": "Timeline GPS outage test",
+  "mode": "timeline",
+  "preset": true,
+  "description": "Loiter while GPS is denied for 120 s, then comm and GPS are jammed together for 60 s.",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 100,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "loiter": {
+    "x": 15,
+    "y": 10
+  },
+  "loiter_radius_km": 3,
+  "phases": [
+    {
+      "duration_ticks": 90,
+      "condition": "benign"
+    },
+    {
+      "duration_ticks": 120,
+      "condition": "benign",
+      "gps_jammed": true
+    },
+    {
+      "duration_ticks": 60,
+      "condition": "benign"
+    },
+    {
+      "duration_ticks": 60,
+      "condition": "constant_jammer_gaussian_20db.csv",
+      "gps_jammed": true
+    },
+    {
+      "duration_ticks": 60,
+      "condition": "benign"
+    }
+  ]
+}

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UAV Anti-Jamming · Operations Console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 L27 27 L16 21 L5 27 Z' fill='%233987e5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/console.css">
+</head>
+<body>
+  <div class="class-banner">SIMULATION · TRAINING USE ONLY · LINK DATA REPLAYED FROM JAMSHIELD RECORDINGS</div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark" aria-hidden="true"><path d="M16 3 L27 27 L16 21 L5 27 Z"/></svg>
+      <div>
+        <div class="brand-name">UAV ANTI-JAMMING</div>
+        <div class="brand-sub">MULTI-AGENT OPERATIONS CONSOLE</div>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="ops" role="tab">OPERATIONS</button>
+      <button class="tab" data-view="builder" role="tab">SCENARIO BUILDER</button>
+    </nav>
+
+    <div class="status-strip">
+      <div class="clock-block">
+        <span class="label">MISSION</span>
+        <span id="mission-clock" class="mono big">T+00:00:00</span>
+      </div>
+      <div class="clock-block">
+        <span class="label">LOCAL</span>
+        <span id="local-clock" class="mono">--:--:--</span>
+      </div>
+      <span id="run-state" class="pill pill-idle">STANDBY</span>
+      <span id="threat-badge" class="threat threat-idle"><span class="threat-icon">◇</span><span class="threat-text">NO MISSION</span></span>
+      <span id="conn" class="conn conn-down" title="Backend connection"><span class="dot"></span><span>OFFLINE</span></span>
+    </div>
+  </header>
+
+  <!-- ============================================================ OPERATIONS -->
+  <main id="view-ops" class="view ops-grid">
+    <section class="panel left-col">
+      <div class="panel-head"><span>MISSION CONTROL</span></div>
+      <div class="control-block">
+        <label class="field-label" for="scenario-select">SCENARIO</label>
+        <select id="scenario-select" class="input"></select>
+        <div id="scenario-brief" class="brief"></div>
+        <div class="btn-row">
+          <button id="btn-start" class="btn btn-primary">▶ START</button>
+          <button id="btn-pause" class="btn" disabled>❚❚ PAUSE</button>
+          <button id="btn-stop" class="btn btn-danger" disabled>■ STOP</button>
+        </div>
+        <div class="field-label">SIM SPEED</div>
+        <div id="speed-group" class="seg"></div>
+        <div class="progress"><div id="progress-bar"></div></div>
+      </div>
+
+      <div class="panel-head"><span>AGENT STATUS BOARD</span><span id="agents-online" class="mono dim"></span></div>
+      <div id="agent-board" class="agent-board"></div>
+
+      <div class="panel-head"><span>RECOVERY ACTION</span></div>
+      <div id="decision" class="decision decision-idle">
+        <div class="decision-main">— STANDBY —</div>
+        <div class="decision-sub">Awaiting mission start</div>
+      </div>
+    </section>
+
+    <section class="panel map-panel">
+      <div class="panel-head">
+        <span class="nowrap">TACTICAL SITUATION · km GRID</span>
+        <span class="legend-inline">
+          <span class="lg"><i class="lg-uav"></i>UAV</span>
+          <span class="lg"><i class="lg-gcs"></i>GCS</span>
+          <span class="lg"><i class="lg-zone fam-constant"></i>CONSTANT</span>
+          <span class="lg"><i class="lg-zone fam-random"></i>RANDOM</span>
+          <span class="lg"><i class="lg-zone fam-reactive"></i>REACTIVE</span>
+          <span class="lg"><i class="lg-gpsjam"></i>GPS JAM</span>
+          <span class="lg"><i class="lg-est"></i>EST. + 95%</span>
+          <span class="lg"><i class="lg-link"></i>LINK</span>
+          <span class="lg"><i class="lg-link alarm"></i>ALARM</span>
+        </span>
+      </div>
+      <div class="map-wrap">
+        <svg id="ops-map" class="tac-map"></svg>
+        <div id="map-hud" class="map-hud"></div>
+        <div id="map-tooltip" class="map-tooltip hidden"></div>
+      </div>
+    </section>
+
+    <section class="panel right-col">
+      <div class="panel-head"><span class="nowrap">TELEMETRY</span><span id="station" class="mono dim nowrap"></span></div>
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-l">NOISE FLOOR</div><div class="kpi-v mono"><span id="k-noise">—</span><small>dBm</small></div></div>
+        <div class="kpi"><div class="kpi-l">ATTACK PROB.</div><div class="kpi-v mono"><span id="k-prob">—</span></div></div>
+        <div class="kpi"><div class="kpi-l">SINR</div><div class="kpi-v mono"><span id="k-sinr">—</span><small>dB</small></div></div>
+        <div class="kpi"><div class="kpi-l">GPS C/N0</div><div class="kpi-v mono"><span id="k-cn0">—</span><small>dB-Hz</small></div></div>
+        <div class="kpi"><div class="kpi-l">NAV ERROR <span class="dim">(truth)</span></div><div class="kpi-v mono"><span id="k-naverr">—</span><small>m</small></div></div>
+        <div class="kpi"><div class="kpi-l">NAV 95% BOUND</div><div class="kpi-v mono"><span id="k-nav95">—</span><small>m</small></div></div>
+        <div class="kpi"><div class="kpi-l">RANGE TO GCS</div><div class="kpi-v mono"><span id="k-range">—</span><small>km</small></div></div>
+        <div class="kpi"><div class="kpi-l">FALSE ALARMS</div><div class="kpi-v mono"><span id="k-fa">—</span></div></div>
+        <div class="kpi"><div class="kpi-l">LAST DETECT DELAY</div><div class="kpi-v mono"><span id="k-delay">—</span><small>s</small></div></div>
+      </div>
+      <div class="chart-block">
+        <div class="chart-title">MEAN NOISE FLOOR <span class="dim">dBm · dashed = benign level</span></div>
+        <canvas id="chart-noise" class="chart"></canvas>
+      </div>
+      <div class="chart-block">
+        <div class="chart-title">ATTACK PROBABILITY <span class="dim">dashed = decision threshold · red ticks = alarm</span></div>
+        <canvas id="chart-prob" class="chart"></canvas>
+      </div>
+      <div class="chart-block">
+        <div class="chart-title">AGENT-2 POSITION ERROR <span class="dim">m</span>
+          <span class="chart-legend"><i style="background:#199e70"></i>true error <i class="dash" style="border-color:#fab219"></i>95% bound</span></div>
+        <canvas id="chart-nav" class="chart"></canvas>
+      </div>
+      <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+    </section>
+
+    <section class="panel bottom-row">
+      <div class="timeline-block">
+        <div class="panel-head"><span class="nowrap">MISSION TIMELINE</span>
+          <span class="legend-inline">
+            <span class="lg"><i class="lg-sq fam-constant"></i>CONST</span>
+            <span class="lg"><i class="lg-sq fam-random"></i>RANDOM</span>
+            <span class="lg"><i class="lg-sq fam-reactive"></i>REACTIVE</span>
+            <span class="lg"><i class="lg-sq" style="background:var(--crit)"></i>ALARM / GPS LOST</span>
+            <span class="lg"><i class="lg-sq" style="background:#8a6410"></i>GPS DEGRADED</span>
+            <span class="lg"><i class="lg-sq" style="background:var(--warn)"></i>INS ONLY</span>
+          </span>
+        </div>
+        <canvas id="timeline" class="timeline"></canvas>
+      </div>
+      <div class="log-block">
+        <div class="panel-head"><span>EVENT LOG</span><span id="log-count" class="mono dim">0</span></div>
+        <ol id="event-log" class="event-log"></ol>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================================================ BUILDER -->
+  <main id="view-builder" class="view builder-grid hidden">
+    <section class="panel builder-form">
+      <div class="panel-head"><span>SCENARIO</span><span id="b-id" class="mono dim"></span></div>
+      <div class="form-body">
+        <div class="btn-row">
+          <select id="b-load" class="input"></select>
+          <button id="b-new" class="btn">＋ NEW</button>
+        </div>
+        <label class="field-label">NAME</label>
+        <input id="b-name" class="input" maxlength="80">
+        <label class="field-label">DESCRIPTION</label>
+        <textarea id="b-desc" class="input" rows="2" maxlength="400"></textarea>
+
+        <label class="field-label">MODE</label>
+        <div class="seg" id="b-mode">
+          <button data-mode="map">MAP MISSION</button>
+          <button data-mode="timeline">TIMELINE</button>
+        </div>
+
+        <div class="grid-2">
+          <div><label class="field-label">BENIGN LINK DATA</label><select id="b-benign" class="input"></select></div>
+          <div><label class="field-label">SEED</label><input id="b-seed" class="input mono" type="number" min="0"></div>
+          <div><label class="field-label">UAV SPEED km/h</label><input id="b-speed" class="input mono" type="number" min="1" max="600"></div>
+          <div><label class="field-label">TICK (s)</label><input id="b-tick" class="input mono" type="number" min="0.1" step="0.1"></div>
+        </div>
+
+        <div id="b-map-section">
+          <label class="field-label">MAP TOOL</label>
+          <div class="seg" id="b-tool">
+            <button data-tool="select">✥ MOVE</button>
+            <button data-tool="waypoint">◆ WAYPOINT</button>
+            <button data-tool="jammer">◎ JAMMER</button>
+            <button data-tool="gcs">▣ GCS</button>
+          </div>
+          <div class="hint">Click the map to place. Drag to move. Right-click a waypoint or jammer to delete it.</div>
+          <div class="sub-head">WAYPOINTS <span id="b-wp-count" class="mono dim"></span>
+            <button id="b-wp-clear" class="btn btn-xs">CLEAR</button></div>
+          <ol id="b-waypoints" class="item-list"></ol>
+          <div class="sub-head">JAMMER ZONES</div>
+          <div id="b-jammers"></div>
+        </div>
+
+        <div id="b-timeline-section" class="hidden">
+          <label class="field-label">MAP TOOL</label>
+          <div class="seg" id="b-tool-tl">
+            <button data-tool="loiter">⟳ LOITER POINT</button>
+            <button data-tool="gcs">▣ GCS</button>
+          </div>
+          <div class="grid-2">
+            <div><label class="field-label">LOITER RADIUS km</label><input id="b-loiter-r" class="input mono" type="number" min="0.5" max="10" step="0.5"></div>
+          </div>
+          <div class="sub-head">PHASES <button id="b-phase-add" class="btn btn-xs">＋ ADD PHASE</button></div>
+          <div id="b-phases"></div>
+          <div id="b-phase-bar" class="phase-bar"></div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <div id="b-status" class="b-status"></div>
+        <div class="btn-row">
+          <button id="b-validate" class="btn">✓ VALIDATE</button>
+          <button id="b-save" class="btn btn-primary">SAVE</button>
+          <button id="b-saveas" class="btn">SAVE AS</button>
+          <button id="b-delete" class="btn btn-danger">DELETE</button>
+        </div>
+        <button id="b-run" class="btn btn-primary btn-wide">▶ SAVE &amp; RUN IN OPERATIONS</button>
+      </div>
+    </section>
+
+    <section class="panel map-panel">
+      <div class="panel-head"><span id="b-map-title">MISSION PLAN · NOTIONAL GRID (km)</span><span id="b-cursor" class="mono dim"></span></div>
+      <div class="map-wrap">
+        <svg id="builder-map" class="tac-map editing"></svg>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================================================ REPORT -->
+  <div id="report-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span>AFTER-ACTION REPORT</span>
+        <button id="report-close" class="btn btn-xs">✕ CLOSE</button>
+      </div>
+      <div id="report-body" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="report-export" class="btn">⭳ EXPORT JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

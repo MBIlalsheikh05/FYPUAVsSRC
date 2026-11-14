@@ -1,0 +1,36 @@
+{
+  "id": "clean-patrol",
+  "name": "Clean patrol",
+  "mode": "map",
+  "preset": true,
+  "description": "Routine patrol with no jamming threat. Tests that the system stays quiet (false alarms).",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 150,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "waypoints": [
+    {
+      "x": 4,
+      "y": 6
+    },
+    {
+      "x": 14,
+      "y": 4
+    },
+    {
+      "x": 24,
+      "y": 8
+    },
+    {
+      "x": 20,
+      "y": 15
+    },
+    {
+      "x": 8,
+      "y": 14
+    }
+  ],
+  "jammers": []
+}

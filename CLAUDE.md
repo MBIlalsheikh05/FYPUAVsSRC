@@ -134,7 +134,7 @@ Do not claim that the agent can identify specific jammer types unless a validate
 
 ## Agent 2 — Navigation Recovery Agent
 
-**Status: Planned.**
+**Status: v1 implemented and tested (2026-11-14). See "Agent 2 v1 implementation" below.**
 
 ### Responsibility
 
@@ -181,6 +181,59 @@ The project is simulation-based.
 Do not assume physical IMU sensors or hardware integration are required.
 
 Do not implement EKF or other advanced navigation techniques without first establishing the simulation requirements and mathematical model.
+
+### Agent 2 v1 implementation (2026-11-14)
+
+**User decisions:**
+- The project uses **"GPS"** terminology. GPS is one GNSS constellation, so this can be mentioned once in the report.
+- Jammer zones can jam the comm link, GPS, or both.
+- The estimator is a GPS/INS EKF.
+- GPS-loss detection uses Agent 2's own GPS quality checks, with Agent 1's alarm as an early-warning cue. Agent 1 detects Wi-Fi link jamming, not GPS jamming.
+
+**Simulation model:**
+- **Path** (`src/simulation/path.py`): straight legs joined by coordinated-turn arcs, r = v² / (g·tan 30°), about 5.7 m/s² lateral acceleration.
+- **Sensors** (`src/simulation/sensors.py`), all assumptions:
+  - IMU at 10 Hz. Accelerometer: noise 0.02 m/s², turn-on bias σ 0.03 m/s², random walk 5e-4. Gyro: noise 0.05°/s, bias σ 0.01°/s, random walk.
+  - GPS at 1 Hz. C/N0 = min(45, 28 + 20·log₁₀(d / r_gps)), with noise 0.8 dB. Satellite count follows C/N0; fewer than 4 means no fix. Position σ 2.5 m and velocity σ 0.1 m/s, scaled by 10^((45 − C/N0)/20).
+- **Scope:** 2-D at constant altitude.
+
+**EKF** (`src/agents/navigation_recovery.py`):
+- **State (8):** [pₓ, p_y, vₓ, v_y, ψ, b_ax, b_ay, b_g].
+- **Prediction:** at 10 Hz. ψ += (ω − b_g)·dt; a = R(ψ)(f − b_a); v += a·dt; p += v·dt + ½·a·dt². The Jacobian F handles the non-linearity in R(ψ).
+- **Update:** GPS position and velocity at 1 Hz, Joseph form.
+- **Modes:**
+
+  | Mode | Condition |
+  |---|---|
+  | INS ONLY | No fix, fewer than 4 satellites, or C/N0 < 28 dB-Hz |
+  | GPS DEGRADED | C/N0 < 35 dB-Hz, 3 dB hysteresis |
+
+- **Integrity:** a χ²(4 dof) innovation gate at 18.47, tightened to 13.28 when Agent 1 alarms. GPS is trusted again after 3 good fixes, and 5 rejections of a healthy GPS re-initialise the filter.
+- **Recommendation:** "hold position / return to base" when the 95% bound exceeds 150 m.
+- **Truth is never given to the agent.**
+
+**Tests:**
+- `tests/test_navigation.py`: 6 tests, including noise-free tracking, the 60 s outage, jump rejection, and NEES = 2.03 over 30 seeds.
+- `tests/test_simulation.py`: GPS-denied corridor, and independence between runs.
+
+**Evaluation** (`scripts/evaluate_navigation.py` → `results/navigation/`, 50 seeds per cell, 120 km/h). End-of-outage error, straight path:
+
+| Outage | EKF mean | EKF p95 | Naive DR mean | Last-fix hold |
+|---|---:|---:|---:|---:|
+| 30 s | 2.9 m | 4.9 m | 16 m | 1,000 m |
+| 60 s | 9.3 m | 16.5 m | 68 m | 2,000 m |
+| 120 s | 38 m | 67 m | 275 m | 4,000 m |
+| 180 s | 90 m | 154 m | 623 m | 6,000 m |
+
+- Turning paths give similar results.
+- The 95% bound held in 96–100% of runs. Mean NEES was 1.9–2.5 against an ideal of 2, so the filter is slightly optimistic on long outages.
+- Recovery to under 10 m takes about 2 s.
+
+**Known limitations:**
+- 2-D only.
+- Simulated sensors with assumed parameters.
+- No GPS spoofing model.
+- No barometer or magnetometer aiding.
 
 ---
 
@@ -1087,13 +1140,20 @@ Only report metrics that the implemented simulation can actually measure.
 | 5 | Scenario-aware evaluation | Executed |
 | 6 | Investigate distribution shift | Completed (Experiment 3) |
 | 7 | Improve and validate Agent 1 | Implemented and tested (v1, Experiment 4) |
-| 8 | Navigation Recovery Agent | Pending |
+| 8 | Navigation Recovery Agent | Implemented and tested (v1 GPS/INS EKF, 2026-11-14) |
 | 9 | Communication Recovery Agent | Pending |
 | 10 | Decision and Coordination Agent | Pending |
-| 11 | Simulation environment | Pending |
-| 12 | Multi-agent integration | Pending |
+| 11 | Simulation environment | Implemented (2026-11-14): `src/simulation/`; scenario-driven replay of JamShield rows (map and timeline modes); tested |
+| 12 | Multi-agent integration | Framework implemented: `src/orchestration/` (adapter interface + orchestrator). Agent 1 live; Agents 2–4 OFFLINE adapters until built |
 | 13 | System evaluation | Pending |
-| 14 | Dashboard/frontend integration | Pending (proposed: Streamlit — overview, scenario replay, results, diagnosis pages) |
+| 14 | Dashboard/frontend integration | Implemented (2026-11-14): operations console (`src/backend/app.py` + `frontend/`, dark C2 style, scenario builder, after-action report) and Streamlit research dashboard (`dashboard/`). Extend as Agents 2–4 are built |
+
+### Operations console notes (2026-11-14)
+- Run: `venv\Scripts\python.exe -m src.backend.app` → http://localhost:8000. Tests: `tests/test_simulation.py`, `tests/test_backend.py`.
+- **User decisions:** Agents 2–4 shown **OFFLINE** until properly built (no placeholder logic); custom web app (FastAPI + vanilla JS, no build step); scenario builder supports **both** map and timeline modes.
+- **Adding a real agent later** (Agent 2 is done this way: `NavigationRecoveryAdapter`, which uses `spawn()` to give each run fresh filter state): implement an `AgentAdapter` subclass in `src/orchestration/agents.py` (`step(context) -> dict`) and replace its `OfflineAgent` in `default_agents()`. The console, engine and orchestrator need no other change. Agent 4's output replaces the "NO DECISION" panel.
+- **Modelling choices (state them in reports):** notional km grid; link data = replayed JamShield rows (not RF propagation); jamming recordings start at a seeded random row unless `start_row` is set, because recordings begin before the jammer activates (e.g. reactive triangle NLOS idle for the first 935 rows).
+- Agent 1 runs in the console through a fast path that averages the per-tree probabilities directly. It is identical to `predict_proba` (verified on all rows; test `test_fast_agent1_path_matches_assess`) and takes about 4.5 ms per poll, against about 70 ms through `assess()`.
 | 15 | Research paper and final documentation | Pending |
 
 ---

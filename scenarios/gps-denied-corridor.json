@@ -1,0 +1,36 @@
+{
+  "id": "gps-denied-corridor",
+  "name": "GPS-denied corridor",
+  "mode": "map",
+  "preset": true,
+  "description": "Straight transit through a jammer that disrupts the comm link and denies GPS over a wider radius (~95 s GPS outage).",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 120,
+  "gcs": {
+    "x": 3,
+    "y": 12
+  },
+  "waypoints": [
+    {
+      "x": 3,
+      "y": 12
+    },
+    {
+      "x": 27,
+      "y": 12
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Broadband jammer",
+      "x": 15,
+      "y": 12,
+      "radius_km": 1.2,
+      "recording": "constant_jammer_gaussian_25db.csv",
+      "jams_comm": true,
+      "jams_gps": true,
+      "gps_radius_km": 1.6
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "id": "combined-threat-sweep",
+  "name": "Combined threat sweep",
+  "mode": "map",
+  "preset": true,
+  "description": "Zig-zag route: a comm-only constant jammer, a GPS-only jammer covering a turn, and a reactive jammer that hits both.",
+  "benign_recording": "data_benign_4.csv",
+  "uav_speed_kmh": 140,
+  "gcs": {
+    "x": 2,
+    "y": 2
+  },
+  "waypoints": [
+    {
+      "x": 3,
+      "y": 3
+    },
+    {
+      "x": 10,
+      "y": 15
+    },
+    {
+      "x": 18,
+      "y": 5
+    },
+    {
+      "x": 27,
+      "y": 14
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Comm jammer",
+      "x": 6.5,
+      "y": 9,
+      "radius_km": 2,
+      "recording": "constant_jammer_gaussian_20db.csv",
+      "jams_comm": true,
+      "jams_gps": false
+    },
+    {
+      "id": "J2",
+      "label": "GPS jammer",
+      "x": 17.5,
+      "y": 6.5,
+      "radius_km": 2.2,
+      "recording": "constant_jammer_gaussian_20db.csv",
+      "jams_comm": false,
+      "jams_gps": true,
+      "gps_radius_km": 2.2
+    },
+    {
+      "id": "J3",
+      "label": "Reactive jammer",
+      "x": 23,
+      "y": 10,
+      "radius_km": 2,
+      "recording": "reactive_jammer_square_NLOS.csv",
+      "jams_comm": true,
+      "jams_gps": true,
+      "gps_radius_km": 2.0
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "id": "multi-threat-sweep",
+  "name": "Multi-threat sweep",
+  "mode": "map",
+  "preset": true,
+  "description": "Zig-zag sweep crossing a constant, a random and a reactive jammer zone.",
+  "benign_recording": "data_benign_4.csv",
+  "uav_speed_kmh": 150,
+  "gcs": {
+    "x": 2,
+    "y": 2
+  },
+  "waypoints": [
+    {
+      "x": 3,
+      "y": 4
+    },
+    {
+      "x": 12,
+      "y": 16
+    },
+    {
+      "x": 20,
+      "y": 4
+    },
+    {
+      "x": 27,
+      "y": 16
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Constant 25 dB",
+      "x": 8,
+      "y": 10,
+      "radius_km": 2.5,
+      "recording": "constant_jammer_gaussian_25db.csv"
+    },
+    {
+      "id": "J2",
+      "label": "Random saw-tooth",
+      "x": 16,
+      "y": 10,
+      "radius_km": 3,
+      "recording": "random_jammer_saw_tooth_dynamic_gain.csv"
+    },
+    {
+      "id": "J3",
+      "label": "Reactive square",
+      "x": 23.5,
+      "y": 10,
+      "radius_km": 2.5,
+      "recording": "reactive_jammer_square_NLOS.csv"
+    }
+  ]
+}

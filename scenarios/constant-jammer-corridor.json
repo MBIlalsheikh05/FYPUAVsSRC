@@ -1,0 +1,33 @@
+{
+  "id": "constant-jammer-corridor",
+  "name": "Constant jammer corridor",
+  "mode": "map",
+  "preset": true,
+  "description": "Straight transit through a constant Gaussian 20 dB jammer zone.",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 120,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "waypoints": [
+    {
+      "x": 4,
+      "y": 10
+    },
+    {
+      "x": 26,
+      "y": 10
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Constant 20 dB",
+      "x": 15,
+      "y": 10,
+      "radius_km": 3.5,
+      "recording": "constant_jammer_gaussian_20db.csv"
+    }
+  ]
+}
