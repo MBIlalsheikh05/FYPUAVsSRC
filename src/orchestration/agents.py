@@ -1,6 +1,6 @@
 """Agent adapters: one common interface for every agent in the orchestration.
 
-Agents 1 and 2 are implemented. Agents 3-4 are OFFLINE adapters: they report
+Agents 1-3 are implemented. Agent 4 is an OFFLINE adapter: it reports
 their status and return no output. When a real agent is built, it gets an
 adapter with the same interface and the orchestrator does not change.
 """
@@ -44,7 +44,7 @@ class JammerDetectionAdapter(AgentAdapter):
     id = "agent1"
     name = "Jammer Detection"
     role = "AGENT-1"
-    version = "v1 · RF noise-floor model"
+    version = "v1 · JamShield proxy"
     description = "Classifies each link poll as benign or jamming from per-antenna noise floor."
     status = ONLINE
 
@@ -117,6 +117,31 @@ class NavigationRecoveryAdapter(AgentAdapter):
         return report
 
 
+class CommunicationRecoveryAdapter(AgentAdapter):
+    id = "agent3"
+    name = "Secure Communication"
+    role = "AGENT-3"
+    version = "v1 · 915 MHz link"
+    description = "Monitors the 915 MHz telemetry link; adaptive hopping, power and robust modes; re-keying."
+    status = ONLINE
+
+    def __init__(self):
+        from src.agents.communication_recovery import CommunicationRecoveryAgent
+
+        self.agent = CommunicationRecoveryAgent()
+
+    def spawn(self):
+        return CommunicationRecoveryAdapter()  # link state machine is per run
+
+    def step(self, context):
+        detection = context.get("agent_outputs", {}).get("agent1")
+        threat_cue = bool(detection and detection["attack_detected"])
+        start = time.perf_counter()
+        report = self.agent.step(context["link915"], threat_cue)
+        report["latency_ms"] = round(1000 * (time.perf_counter() - start), 2)
+        return report
+
+
 class OfflineAgent(AgentAdapter):
     status = OFFLINE
 
@@ -135,8 +160,7 @@ def default_agents():
     return [
         JammerDetectionAdapter(),
         NavigationRecoveryAdapter(),
-        OfflineAgent("agent3", "AGENT-3", "Communication Recovery",
-                     "Assesses link quality and recommends recovery actions (planned)."),
+        CommunicationRecoveryAdapter(),
         OfflineAgent("agent4", "AGENT-4", "Decision & Coordination",
                      "Combines agent outputs and selects the mission response (planned)."),
     ]

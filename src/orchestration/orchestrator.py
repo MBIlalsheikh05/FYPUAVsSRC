@@ -61,6 +61,11 @@ class Orchestrator:
                                    "source": "AGENT-2", "message": f"Recommendation: {rec['text']}"})
                 self._last_rec = rec["level"]
 
+        communication = outputs.get("agent3")
+        if communication:  # Agent 3 logs every state change and mitigation itself
+            for e in communication.pop("events", []):
+                events.append({**e, "source": "AGENT-3"})
+
         decision_agent = self.by_id["agent4"]
         if decision_agent.status == ONLINE and outputs.get("agent4"):
             decision = outputs["agent4"]

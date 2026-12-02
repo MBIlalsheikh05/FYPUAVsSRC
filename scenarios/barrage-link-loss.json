@@ -1,0 +1,40 @@
+{
+  "id": "barrage-link-loss",
+  "name": "915 MHz barrage \u2014 link loss",
+  "mode": "map",
+  "preset": true,
+  "description": "A barrage jammer across the whole band far from the GCS. Agent 3 exhausts its ladder and the link is lost \u2014 it recommends hover / return to base (Agent 4's call).",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 110,
+  "gcs": {
+    "x": 2,
+    "y": 3
+  },
+  "waypoints": [
+    {
+      "x": 3,
+      "y": 4
+    },
+    {
+      "x": 18,
+      "y": 12
+    },
+    {
+      "x": 27,
+      "y": 17
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Barrage jammer",
+      "x": 19,
+      "y": 12.5,
+      "radius_km": 4.5,
+      "recording": "constant_jammer_gaussian_25db.csv",
+      "rf_mode": "barrage",
+      "jams_gps": true,
+      "gps_radius_km": 3.0
+    }
+  ]
+}

@@ -14,6 +14,9 @@ Each tick:
 import math
 import random
 
+from src.simulation.link915 import (
+    DEFAULT_SETTINGS, JammerRF, Link915, RadioSettings, default_coverage, default_rf_mode,
+)
 from src.simulation.metrics import ReportBuilder
 from src.simulation.path import OrbitPath, RoutePath, compass_deg
 from src.simulation.recordings import BENIGN, scenario_family, scenario_label
@@ -53,6 +56,51 @@ class SimulationEngine:
         self.gps_zones = [(j.x * 1000, j.y * 1000, j.gps_radius * 1000) for j in s.jammers if j.jams_gps]
         x0, y0, h0 = self.path.state(0.0)[:3]
         self.mission = {"start_m": (x0, y0), "heading_rad": h0}
+
+        # 915 MHz telemetry link: comm jammers as RF emitters
+        self.benign_level = benign_level_dbm
+        self.rf_jammers = []
+        for j in s.jammers:
+            if not j.jams_comm:
+                continue
+            mode = j.rf_mode if j.rf_mode != "auto" else default_rf_mode(scenario_family(j.recording))
+            self.rf_jammers.append(JammerRF(j.id, j.x, j.y, j.radius_km, mode,
+                                            j.coverage or default_coverage(mode),
+                                            duty=self._duty(j.recording)))
+        self.link = Link915(self.rf_jammers, seed=s.seed * 104729 + 3)
+        self.duty_rng = random.Random(f"{s.seed}:duty")
+        self.radio = DEFAULT_SETTINGS
+        if s.mode == "timeline":
+            # timeline phases jam the link from a notional emitter 1.5 km from the loiter centre
+            self.timeline_rf = {}
+            for i, p in enumerate(s.phases):
+                if p.condition != BENIGN:
+                    mode = default_rf_mode(scenario_family(p.condition))
+                    self.timeline_rf[i] = JammerRF(f"P{i + 1}", s.loiter.x + 1.5, s.loiter.y, 4.0, mode,
+                                                   default_coverage(mode))
+            self.link = Link915(list(self.timeline_rf.values()), seed=s.seed * 104729 + 3)
+
+    def _duty(self, recording):
+        """Fraction of polls in which this recording's jammer is active (raised noise floor)."""
+        rows = self.store.rows(recording)
+        return sum(r["noise_floor_mean"] > self.benign_level for r in rows) / len(rows)
+
+    def _jammer_activity(self, tick, condition, row):
+        """Which RF jammers transmit this second. Inside the zone the replayed JamShield
+        row decides (same intermittency Agent 1 sees); elsewhere the recording's duty cycle."""
+        active = {}
+        row_on = row["noise_floor_mean"] > self.benign_level
+        if self.scenario.mode == "timeline":
+            idx = self._phase_index(tick)
+            for i, jr in self.timeline_rf.items():
+                active[jr.id] = (i == idx) and row_on
+            return active
+        for jr in self.rf_jammers:
+            if condition.get("zone_id") == jr.id:
+                active[jr.id] = row_on
+            else:
+                active[jr.id] = self.duty_rng.random() < jr.duty
+        return active
 
     def _start_rows(self):
         """Replay start row per jamming recording (explicit, or seeded random).
@@ -179,11 +227,23 @@ class SimulationEngine:
                 events.append({"level": "info", "source": "UAV", "message": f"Waypoint {leg} reached"})
             prev_leg = leg
 
+            jam_active = self._jammer_activity(tick, condition, row)
+            link_meas, link_truth = self.link.step((x, y), (gx, gy), jam_active, self.radio)
+
             result = self.orchestrator.step({
                 "tick": tick, "t": t, "dt": dt, "link_row": row, "imu": imu, "gps": gps,
-                "mission": self.mission, "condition": condition,
+                "link915": link_meas, "mission": self.mission, "condition": condition,
             })
             events.extend(result["events"])
+
+            comm = result["agents"].get("agent3", {}).get("output")
+            if comm:  # Agent 3 actuates the radio for the next second
+                r = comm["radio"]
+                self.radio = RadioSettings(tuple(r["hop_set"]), r["tx_power_dbm"], r["air_rate_kbps"],
+                                           r["fec"], r["dwell_ms"])
+            pdr = link_meas["packets_rx"] / link_meas["packets_tx"]
+            jammed = link_truth["jammed_channels"] + (1 if link_truth["follower_fraction"] > 0 else 0)
+            self.report.add_comm(t, comm, pdr, 1.0 - link_truth["baseline_per"], jammed)
 
             detection = result["agents"]["agent1"]["output"]
             alarm = bool(detection and detection["attack_detected"])
@@ -218,6 +278,12 @@ class SimulationEngine:
                 },
                 "agents": result["agents"],
                 "nav_truth": nav_truth,
+                "link_truth": {
+                    "pdr": round(pdr, 3),
+                    "baseline_pdr": round(1.0 - link_truth["baseline_per"], 3),
+                    "jammed_mask": link_truth["jammed_mask"],
+                    "jammers_active": [k for k, v in jam_active.items() if v],
+                },
                 "threat_level": result["threat_level"],
                 "decision": result["decision"],
                 "events": [{**e, "t": t} for e in events],

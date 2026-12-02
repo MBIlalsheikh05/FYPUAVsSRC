@@ -29,11 +29,11 @@ def main():
         assert client.get("/api/health").json()["status"] == "ok"
         assert len(client.get("/api/recordings").json()) == 20
         agents = client.get("/api/agents").json()
-        assert [a["status"] for a in agents] == ["ONLINE", "ONLINE", "OFFLINE", "OFFLINE"]
+        assert [a["status"] for a in agents] == ["ONLINE", "ONLINE", "ONLINE", "OFFLINE"]
         print("PASS health / recordings / agents")
 
         scenarios = client.get("/api/scenarios").json()
-        assert sum(s["preset"] for s in scenarios) == 8
+        assert sum(s["preset"] for s in scenarios) == 11
         assert client.put("/api/scenarios/clean-patrol",
                           json={**TEST_SCENARIO, "name": "x"}).status_code == 403
         print("PASS presets listed and read-only")

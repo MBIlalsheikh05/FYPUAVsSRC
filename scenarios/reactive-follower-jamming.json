@@ -1,0 +1,34 @@
+{
+  "id": "reactive-follower-jamming",
+  "name": "915 MHz reactive follower",
+  "mode": "map",
+  "preset": true,
+  "description": "A reactive jammer chases the channel in use. Channel exclusion cannot help; Agent 3 detects the signature and shortens the hop dwell to out-run it.",
+  "benign_recording": "data_benign_3.csv",
+  "uav_speed_kmh": 110,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "waypoints": [
+    {
+      "x": 4,
+      "y": 8
+    },
+    {
+      "x": 26,
+      "y": 12
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Reactive follower",
+      "x": 15,
+      "y": 10,
+      "radius_km": 4,
+      "recording": "reactive_jammer_gaussian_LOS.csv",
+      "rf_mode": "follower"
+    }
+  ]
+}

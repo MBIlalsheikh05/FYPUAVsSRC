@@ -40,11 +40,10 @@ def test_presets_validate():
 def test_offline_agents_produce_no_output():
     ticks, _ = run(load("constant-jammer-corridor"))
     for tick in ticks:
-        for agent_id in ("agent3", "agent4"):
-            assert tick["agents"][agent_id] == {"status": "OFFLINE", "output": None}
+        assert tick["agents"]["agent4"] == {"status": "OFFLINE", "output": None}
         assert tick["decision"]["status"] == "NO DECISION"
-        assert tick["agents"]["agent1"]["status"] == "ONLINE"
-        assert tick["agents"]["agent2"]["status"] == "ONLINE"
+        for agent_id in ("agent1", "agent2", "agent3"):
+            assert tick["agents"][agent_id]["status"] == "ONLINE"
 
 
 def test_gps_denied_corridor_navigation():

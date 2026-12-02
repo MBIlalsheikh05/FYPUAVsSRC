@@ -32,6 +32,10 @@ class Jammer(BaseModel):
     jams_comm: bool = True
     jams_gps: bool = False
     gps_radius_km: float | None = Field(default=None, gt=0, le=25)  # None = radius_km
+    # 915 MHz behaviour of the comm jammer. "auto" = by family:
+    # constant -> partial-band, random -> random_hop, reactive -> follower.
+    rf_mode: Literal["auto", "partial", "random_hop", "follower", "barrage"] = "auto"
+    coverage: float | None = Field(default=None, gt=0, le=1)  # fraction of the 50 channels
 
     @model_validator(mode="after")
     def _check_effect(self):

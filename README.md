@@ -8,10 +8,10 @@ Multi-Agent Anti-Jamming System for UAV Communication. This is a simulation-base
 |---|---|
 | Agent 1: Jammer Detection | v1 implemented and tested |
 | Agent 2: Navigation Recovery | v1 implemented and tested (GPS/INS EKF) |
-| Agent 3: Communication Recovery | Planned |
+| Agent 3: Secure Communication / Recovery | v1 implemented and tested (915 MHz link) |
 | Agent 4: Decision and Coordination | Planned |
 | Simulation environment | Implemented (scenario-driven replay of JamShield data; map and timeline modes) |
-| Multi-agent orchestration | Framework implemented; Agents 1–2 live, Agents 3–4 OFFLINE |
+| Multi-agent orchestration | Framework implemented; Agents 1–3 live, Agent 4 OFFLINE |
 | Operations console | Implemented (FastAPI + web console with scenario builder) |
 | Research dashboard | Implemented (Streamlit): Agent 1 analysis pages |
 
@@ -75,7 +75,7 @@ When the mission ends, an after-action report appears (exportable as JSON).
 - **Map mission:** place waypoints, the GCS and jammer zones, each zone with its own JamShield jamming recording, radius and replay start row.
 - **Timeline:** a sequence of benign and jamming phases while the UAV loiters.
 
-Scenarios are stored as JSON in `scenarios/`. The eight built-in presets are read-only; use "Save as" to copy one. Each jammer zone can jam the **comm link**, **GPS** (with its own GPS radius), or both. Timeline phases can be marked "GPS jammed".
+Scenarios are stored as JSON in `scenarios/`. The eleven built-in presets are read-only; use "Save as" to copy one. Each jammer zone can jam the **comm link**, **GPS** (with its own GPS radius), or both, and has a **915 MHz RF mode**: partial-band, random-hop, reactive follower or barrage. Timeline phases can be marked "GPS jammed".
 
 ### How the simulation works
 Each tick (default 1 s, one poll):
@@ -94,14 +94,70 @@ Each tick (default 1 s, one poll):
   - fewer than 4 satellites means no fix;
   - measurement noise grows as C/N0 falls.
 - **IMU and GPS errors are assumed typical consumer-grade MEMS and civil-GPS values.** Navigation is 2-D at constant altitude.
-- Agents 3–4 are **OFFLINE** until implemented. They produce no output, and the recovery panel reports "NO DECISION".
+- Agent 4 is **OFFLINE** until implemented. They produce no output, and the recovery panel reports "NO DECISION".
 
 ### Tests
 ```powershell
 venv\Scripts\python.exe tests\test_navigation.py
+venv\Scripts\python.exe tests\test_communication.py
 venv\Scripts\python.exe tests\test_simulation.py
 venv\Scripts\python.exe tests\test_backend.py
 ```
+
+## Agent 3: Secure Communication / Communication Recovery (v1)
+
+The FYP specifies a **915 MHz telemetry band** (Progress Report, p.6–9). The UAV–GCS link is modelled in `src/simulation/link915.py` as a long-range FHSS modem of the SiK / RFD900 class:
+- **Channels and power:** 50 channels across 902.4–927.6 MHz, 20–30 dBm transmit power, 3 dBi antennas.
+- **Robustness options:** air data rates of 64/32/16/8 kbps, optional FEC (+3 dB) and hop dwell times of 50–5 ms.
+
+**Link physics**, all documented assumptions:
+- free-space path loss;
+- thermal noise of −174 dBm/Hz + 10·log₁₀(B) + 6 dB noise figure;
+- 3 dB shadowing;
+- jammer power summed per channel;
+- packet error rate as a logistic function of SINR;
+- binomial packet delivery.
+
+**Jammer RF modes** (per zone):
+- **partial-band:** half of the channels;
+- **random-hop:** a random 40% of channels, redrawn every second;
+- **reactive follower:** chases the channel in use after 8 ms;
+- **barrage:** every channel.
+
+Jammer EIRP is calibrated so the **zone edge receives −80 dBm**, the spec's RSSI threshold. Inside a zone the jammer's on/off timing follows the replayed JamShield row, so Agents 1 and 3 see the same intermittency.
+
+**Agent 3** (`src/agents/communication_recovery.py`) sees only modem measurements: RSSI, noise, SNR, packet counts and a per-channel noise scan. It never sees the jammer setup.
+- **States:** NOMINAL → DEGRADED → RECOVERING → RESTORED / LOST, using the spec thresholds (RSSI −80 dBm, SNR 12 dB from the 10–15 dB range, PER 10%). The LOST timeout is 3 s.
+- **Diagnosis:** distinguishes wideband jamming, reactive (follower) jamming and range limits. A noise-floor reference anchored to the radio's thermal floor stops a slowly approaching jammer from being learned as "normal".
+- **Recovery ladder:**
+  1. the targeted fix for the diagnosis;
+  2. re-synchronise (3 attempts);
+  3. **adaptive frequency hopping**: exclude jammed channels after a 2 s switching delay;
+  4. faster hopping;
+  5. transmit power;
+  6. robust mode (FEC, then lower data rate);
+  7. otherwise **link lost → recommend hover / return to base** (Agent 4's decision).
+- **Step-down:** settings return to normal once the threat passes, probing with rollback and exponential backoff so it doesn't oscillate.
+- **Security:** link encryption state is **simulated** (AES-128-CCM label, key epoch). The session is re-keyed after a lost link is re-established.
+
+**Evaluation** (`scripts/evaluate_comm_recovery.py`, 50 seeds per cell, 120 s jamming, results in `results/communication/`): packet delivery ratio during jamming.
+
+| Jammer | Distance to GCS | Static radio | AFH only | **Agent 3** |
+|---|---|---:|---:|---:|
+| Partial-band | 5–20 km | 50% | 98% | **98%** (median restore 4 s) |
+| Random-hop | 5 / 10 / 20 km | 60% | 60% | **93% / 82% / 63%** |
+| Reactive follower | 5–20 km | 16–18% | 16–18% | **87–91%** |
+| Barrage | 5 / 10 / 20 km | 2% / 0% / 0% | same | **83% / 54% / 9%** (→ LINK LOST, Agent 4) |
+
+- Agent 3 is never worse than the static radio.
+- Barrage far from the GCS is not recoverable, which is physics, not a defect.
+- Robust mode trades throughput for reliability: under random-hop jamming, 38 → 8 kbps. That suits command and telemetry traffic.
+
+**Limitations:**
+- simulated RF environment (no multipath or terrain);
+- no real cryptography;
+- no spoofing model;
+- Agent 1 still detects from JamShield Wi-Fi features, used as a proxy for the 915 MHz link.
 
 ## Agent 2: Navigation Recovery (v1)
 

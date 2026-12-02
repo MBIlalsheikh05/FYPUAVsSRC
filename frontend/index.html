@@ -81,8 +81,9 @@
           <span class="lg"><i class="lg-zone fam-reactive"></i>REACTIVE</span>
           <span class="lg"><i class="lg-gpsjam"></i>GPS JAM</span>
           <span class="lg"><i class="lg-est"></i>EST. + 95%</span>
-          <span class="lg"><i class="lg-link"></i>LINK</span>
-          <span class="lg"><i class="lg-link alarm"></i>ALARM</span>
+          <span class="lg"><i class="lg-link"></i>915 LINK OK</span>
+          <span class="lg"><i class="lg-link degraded"></i>DEGRADED</span>
+          <span class="lg"><i class="lg-link alarm"></i>LOST</span>
         </span>
       </div>
       <div class="map-wrap">
@@ -95,19 +96,24 @@
     <section class="panel right-col">
       <div class="panel-head"><span class="nowrap">TELEMETRY</span><span id="station" class="mono dim nowrap"></span></div>
       <div class="kpis">
-        <div class="kpi"><div class="kpi-l">NOISE FLOOR</div><div class="kpi-v mono"><span id="k-noise">—</span><small>dBm</small></div></div>
+        <div class="kpi"><div class="kpi-l">915 LINK RSSI</div><div class="kpi-v mono"><span id="k-rssi">—</span><small>dBm</small></div></div>
+        <div class="kpi"><div class="kpi-l">915 LINK SNR</div><div class="kpi-v mono"><span id="k-snr">—</span><small>dB</small></div></div>
+        <div class="kpi"><div class="kpi-l">PACKET DELIVERY</div><div class="kpi-v mono"><span id="k-pdr">—</span><small>%</small></div></div>
         <div class="kpi"><div class="kpi-l">ATTACK PROB.</div><div class="kpi-v mono"><span id="k-prob">—</span></div></div>
-        <div class="kpi"><div class="kpi-l">SINR</div><div class="kpi-v mono"><span id="k-sinr">—</span><small>dB</small></div></div>
+        <div class="kpi"><div class="kpi-l">FALSE ALARMS</div><div class="kpi-v mono"><span id="k-fa">—</span></div></div>
+        <div class="kpi"><div class="kpi-l">LAST DETECT DELAY</div><div class="kpi-v mono"><span id="k-delay">—</span><small>s</small></div></div>
         <div class="kpi"><div class="kpi-l">GPS C/N0</div><div class="kpi-v mono"><span id="k-cn0">—</span><small>dB-Hz</small></div></div>
         <div class="kpi"><div class="kpi-l">NAV ERROR <span class="dim">(truth)</span></div><div class="kpi-v mono"><span id="k-naverr">—</span><small>m</small></div></div>
         <div class="kpi"><div class="kpi-l">NAV 95% BOUND</div><div class="kpi-v mono"><span id="k-nav95">—</span><small>m</small></div></div>
-        <div class="kpi"><div class="kpi-l">RANGE TO GCS</div><div class="kpi-v mono"><span id="k-range">—</span><small>km</small></div></div>
-        <div class="kpi"><div class="kpi-l">FALSE ALARMS</div><div class="kpi-v mono"><span id="k-fa">—</span></div></div>
-        <div class="kpi"><div class="kpi-l">LAST DETECT DELAY</div><div class="kpi-v mono"><span id="k-delay">—</span><small>s</small></div></div>
       </div>
       <div class="chart-block">
-        <div class="chart-title">MEAN NOISE FLOOR <span class="dim">dBm · dashed = benign level</span></div>
-        <canvas id="chart-noise" class="chart"></canvas>
+        <div class="chart-title">915 MHz SPECTRUM <span class="dim">902–928 MHz · 50 ch</span>
+          <span class="chart-legend"><i style="background:#3987e5"></i>in use <i style="background:#d03b3b"></i>jammed <i style="background:#3a4656"></i>excluded</span></div>
+        <canvas id="chart-spectrum" class="chart"></canvas>
+      </div>
+      <div class="chart-block">
+        <div class="chart-title">915 LINK SNR <span class="dim">dB · dashed = 12 dB threshold</span></div>
+        <canvas id="chart-snr" class="chart"></canvas>
       </div>
       <div class="chart-block">
         <div class="chart-title">ATTACK PROBABILITY <span class="dim">dashed = decision threshold · red ticks = alarm</span></div>
@@ -130,7 +136,7 @@
             <span class="lg"><i class="lg-sq fam-reactive"></i>REACTIVE</span>
             <span class="lg"><i class="lg-sq" style="background:var(--crit)"></i>ALARM / GPS LOST</span>
             <span class="lg"><i class="lg-sq" style="background:#8a6410"></i>GPS DEGRADED</span>
-            <span class="lg"><i class="lg-sq" style="background:var(--warn)"></i>INS ONLY</span>
+            <span class="lg"><i class="lg-sq" style="background:var(--warn)"></i>INS / LINK DEGRADED</span>
           </span>
         </div>
         <canvas id="timeline" class="timeline"></canvas>

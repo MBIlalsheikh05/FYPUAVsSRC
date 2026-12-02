@@ -1,6 +1,6 @@
 // Operations view: live mission run over the websocket.
 import { api, COLORS, escapeHtml, FAMILY_COLORS, missionClock, pct, shortClock, toast } from "./api.js";
-import { TimelineStrip, TimeSeriesChart } from "./charts.js";
+import { SpectrumChart, TimelineStrip, TimeSeriesChart } from "./charts.js";
 import { TacticalMap } from "./map.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,13 +16,14 @@ export class OperationsView {
       area: ctx.config.area_km, recordings: ctx.recordings, tooltip: $("map-tooltip"),
     });
     const tip = $("chart-tooltip");
+    this.spectrum = new SpectrumChart($("chart-spectrum"), { tooltip: tip });
     this.charts = {
-      noise: new TimeSeriesChart($("chart-noise"), { color: COLORS.accent, refLine: { y: ctx.config.benign_level_dbm }, minSpan: 6, unit: "dBm", name: "Noise floor", tooltip: tip }),
+      snr: new TimeSeriesChart($("chart-snr"), { color: COLORS.accent, refLine: { y: 12 }, minSpan: 20, unit: "dB", name: "915 link SNR", tooltip: tip }),
       prob: new TimeSeriesChart($("chart-prob"), { color: "#d95926", fill: true, yMin: 0, yMax: 1, refLine: { y: ctx.config.decision_threshold }, unit: "", decimals: 2, name: "Attack probability", tooltip: tip }),
       nav: new TimeSeriesChart($("chart-nav"), { color: "#199e70", series2: { color: "#fab219", name: "95% bound" },
         yMin: 0, minSpan: 10, unit: "m", name: "Position error (truth)", tooltip: tip }),
     };
-    this.timeline = new TimelineStrip($("timeline"), ["COMM TRUTH", "AGENT-1", "GPS SIGNAL", "AGENT-2 NAV"]);
+    this.timeline = new TimelineStrip($("timeline"), ["COMM TRUTH", "AGENT-1", "AGENT-3 LINK", "GPS SIGNAL", "AGENT-2 NAV"]);
     this.renderAgents(ctx.agents);
     this.renderSpeed();
     this.bind();
@@ -145,6 +146,7 @@ export class OperationsView {
     this.map.setScenario(init.scenario);
     this.map.resetDynamic();
     Object.values(this.charts).forEach((c) => c.reset());
+    this.spectrum.reset();
     this.timeline.reset(init.total_ticks, init.scenario.tick_seconds);
     $("event-log").innerHTML = "";
     this.logCount = 0;
@@ -196,9 +198,10 @@ export class OperationsView {
 
     // map
     const nav = tick.agents.agent2?.output;
+    const comm = tick.agents.agent3?.output;
     const gpsEnv = tick.gps_env || {};
     this.map.update({ x: uav.x, y: uav.y, heading: uav.heading, alarm, zoneId: condition.zone_id,
-      gpsZoneId: gpsEnv.jammed ? gpsEnv.jammer : null });
+      gpsZoneId: gpsEnv.jammed ? gpsEnv.jammer : null, linkState: comm?.link_state });
     this.map.updateEstimate(nav);
     this.setHud(tick);
 
@@ -224,11 +227,17 @@ export class OperationsView {
     this.prevAlarm = alarm;
 
     // KPIs
-    $("k-noise").textContent = link.noise_floor_mean.toFixed(1);
-    $("k-sinr").textContent = link.sinr_mean.toFixed(1);
+    if (comm) {
+      $("k-rssi").textContent = comm.rssi_dbm.toFixed(0);
+      $("k-rssi").parentElement.className = `kpi-v mono ${comm.rssi_dbm < -80 ? "warn" : ""}`;
+      $("k-snr").textContent = comm.snr_db.toFixed(0);
+      $("k-snr").parentElement.className = `kpi-v mono ${comm.snr_db < 0 ? "alarm" : comm.snr_db < 12 ? "warn" : ""}`;
+      $("k-pdr").textContent = (100 * comm.pdr).toFixed(0);
+      $("k-pdr").parentElement.className = `kpi-v mono ${comm.pdr < 0.5 ? "alarm" : comm.pdr < 0.9 ? "warn" : ""}`;
+    }
     $("k-prob").textContent = det ? det.attack_probability.toFixed(2) : "—";
     $("k-prob").parentElement.classList.toggle("alarm", alarm);
-    $("k-range").textContent = uav.distance_to_gcs_km.toFixed(1);
+    this.lastNoise = link.noise_floor_mean.toFixed(1);  // JamShield proxy feature shown on Agent 1's card
     $("k-fa").textContent = this.falseAlarms;
     $("k-delay").textContent = this.lastDelay === null ? "—" : this.lastDelay.toFixed(0);
     $("station").textContent = `STA ${link.station}`;
@@ -242,7 +251,12 @@ export class OperationsView {
 
     // charts + timeline
     const label = jamming ? condition.source : "Benign link";
-    this.charts.noise.push(tick.t, link.noise_floor_mean, { band: famColor, alarm, label });
+    const linkBad = comm && comm.link_state !== "NOMINAL";
+    if (comm) {
+      this.charts.snr.push(tick.t, comm.snr_db, { band: linkBad ? (comm.link_state === "LOST" ? COLORS.crit : COLORS.warn) : null,
+        label: `${comm.link_state} · PDR ${(100 * comm.pdr).toFixed(0)}%` });
+      this.spectrum.set(comm.spectrum_dbm, comm.baseline_dbm, new Set(comm.radio.hop_set));
+    }
     this.charts.prob.push(tick.t, det ? det.attack_probability : 0, { band: famColor, alarm, label });
     if (tick.nav_truth) {
       this.charts.nav.push(tick.t, tick.nav_truth.error_m, {
@@ -250,7 +264,9 @@ export class OperationsView {
     }
     const gpsColor = cn0 === undefined || cn0 === null ? null : cn0 < 28 ? COLORS.crit : cn0 < 35 ? "#8a6410" : "#1a2a1d";
     const navColor = !nav ? null : ins ? COLORS.warn : nav.nav_mode === "GPS DEGRADED" ? "#8a6410" : "#1a2a1d";
-    this.timeline.set(tick.tick, [jamming ? famColor : FAMILY_COLORS.benign, alarm ? COLORS.crit : "#1a2a1d", gpsColor, navColor]);
+    const linkColor = !comm ? null : comm.link_state === "LOST" ? COLORS.crit : linkBad ? COLORS.warn : "#1a2a1d";
+    this.timeline.set(tick.tick, [jamming ? famColor : FAMILY_COLORS.benign, alarm ? COLORS.crit : "#1a2a1d",
+      linkColor, gpsColor, navColor]);
 
     // agents + decision
     this.updateAgents(tick.agents);
@@ -279,9 +295,8 @@ export class OperationsView {
       card.innerHTML = `
         <div class="agent-top"><span class="agent-role">${a.role}</span>
           <span class="agent-status ${online ? "on" : "off"}">${a.status}</span></div>
-        <div class="agent-name">${escapeHtml(a.name)}</div>
-        <div class="agent-ver">${online ? escapeHtml(a.version) : "Not yet implemented · no output"}</div>
-        ${online ? `<div class="agent-out">${a.id === "agent2" ? this.navIdle() : this.agentIdle()}</div>` : ""}`;
+        <div><span class="agent-name">${escapeHtml(a.name)}</span><span class="agent-ver">${escapeHtml(a.version)}</span></div>
+        ${online ? `<div class="agent-out">${a.id === "agent2" ? this.navIdle() : a.id === "agent3" ? this.commIdle() : this.agentIdle()}</div>` : ""}`;
       board.appendChild(card);
     }
     $("agents-online").textContent = `${agents.filter((a) => a.status === "ONLINE").length}/${agents.length} ONLINE`;
@@ -291,6 +306,27 @@ export class OperationsView {
     return `<div class="meter"><div class="meter-fill"></div><div class="meter-mark"></div></div>
       <div class="agent-row"><span>P(attack) —</span><span class="verdict">STANDBY</span></div>
       <div class="agent-row dim"><span>confidence —</span><span>latency —</span></div>`;
+  }
+
+  commIdle() {
+    return `<div class="agent-row"><span class="link-badge NOMINAL">STANDBY</span><span>915 MHz · 50 ch</span></div>
+      <div class="agent-row dim"><span>RSSI — · SNR —</span><span>latency —</span></div>`;
+  }
+
+  updateCommCard(comm) {
+    const card = $("card-agent3");
+    if (!card || !comm) return;
+    const r = comm.radio;
+    card.classList.toggle("link-bad", comm.link_state === "DEGRADED" || comm.link_state === "RECOVERING");
+    card.classList.toggle("link-lost", comm.link_state === "LOST");
+    const rec = comm.recommendation;
+    card.querySelector(".agent-out").innerHTML = `
+      <div class="agent-row"><span class="link-badge ${comm.link_state}">${comm.link_state}</span>
+        <span>PDR ${(100 * comm.pdr).toFixed(0)}% · ${comm.channels.active}/${comm.channels.total} ch</span></div>
+      <div class="agent-row dim"><span>${r.tx_power_dbm.toFixed(0)}dBm · ${r.air_rate_kbps}k${r.fec ? " · FEC" : ""} · ${r.dwell_ms}ms dwell</span>
+        <span title="AES-128-CCM (simulated) key epoch">🔒 key #${comm.encryption.key_epoch}</span></div>
+      <div class="agent-action" title="${escapeHtml(comm.recovery.action)}">▸ ${escapeHtml(comm.recovery.action)}</div>
+      ${rec.level !== "ok" ? `<div class="rec ${rec.level}">${rec.level === "caution" ? "⚠" : "⛔"} ${escapeHtml(rec.text)}</div>` : ""}`;
   }
 
   navIdle() {
@@ -316,6 +352,7 @@ export class OperationsView {
 
   updateAgents(agents) {
     this.updateNavCard(agents.agent2?.output);
+    this.updateCommCard(agents.agent3?.output);
     const out = agents.agent1.output;
     const card = $("card-agent1");
     if (!card || !out) return;
@@ -325,7 +362,7 @@ export class OperationsView {
       <div class="meter"><div class="meter-fill" style="width:${(100 * out.attack_probability).toFixed(0)}%;background:${alarm ? COLORS.crit : COLORS.accent}"></div><div class="meter-mark"></div></div>
       <div class="agent-row"><span>P(attack) ${out.attack_probability.toFixed(2)}</span>
         <span class="verdict ${alarm ? "alarm" : "ok"}">${alarm ? "⛔ JAMMING" : "✔ BENIGN"}</span></div>
-      <div class="agent-row dim"><span>confidence ${pct(out.confidence, 0)}</span><span>${out.latency_ms.toFixed(1)} ms</span></div>`;
+      <div class="agent-row dim"><span>conf ${pct(out.confidence, 0)} · noise ${this.lastNoise ?? "—"} dBm</span><span>${out.latency_ms.toFixed(1)} ms</span></div>`;
   }
 
   updateDecision(decision) {
@@ -350,10 +387,13 @@ export class OperationsView {
     const gpsEnv = tick.gps_env || {};
     const gpsState = !nav ? "—" : nav.gps.fix ? (gpsEnv.jammed ? "DEGRADED" : "OK") : "LOST";
     const gpsColor = gpsState === "LOST" ? COLORS.critText : gpsState === "DEGRADED" ? COLORS.warn : COLORS.goodText;
+    const comm = tick.agents.agent3?.output;
+    const lc = !comm ? COLORS.text2 : comm.link_state === "LOST" ? COLORS.critText : comm.link_state === "NOMINAL" ? COLORS.goodText : COLORS.warn;
     hud.innerHTML = `UAV <b>${tick.uav.x.toFixed(1)}, ${tick.uav.y.toFixed(1)} km</b> · HDG <b>${String(Math.round(tick.uav.heading)).padStart(3, "0")}°</b>`
-      + ` · <b>${Math.round(tick.uav.speed_mps * 3.6)}</b> km/h<br>`
-      + `LINK ENV <b style="color:${c.kind === "jamming" ? FAMILY_COLORS[c.family] : COLORS.goodText}">${c.kind === "jamming" ? escapeHtml(c.source) : "BENIGN"}</b>`
+      + ` · <b>${Math.round(tick.uav.speed_mps * 3.6)}</b> km/h · GCS <b>${tick.uav.distance_to_gcs_km.toFixed(1)}</b> km<br>`
+      + `JAM ENV <b style="color:${c.kind === "jamming" ? FAMILY_COLORS[c.family] : COLORS.goodText}">${c.kind === "jamming" ? escapeHtml(c.source) : "NONE"}</b>`
       + (c.zone_id ? ` · ZONE ${escapeHtml(c.zone_id)}` : "") + (c.phase ? ` · PHASE ${c.phase}` : "")
+      + (comm ? `<br>915 LINK <b style="color:${lc}">${comm.link_state}</b> · PDR <b>${(100 * comm.pdr).toFixed(0)}%</b> · ${comm.channels.active}/50 ch` : "")
       + (nav ? `<br>GPS <b style="color:${gpsColor}">${gpsState}</b> · NAV <b style="color:${nav.nav_mode === "INS ONLY" ? COLORS.warn : COLORS.goodText}">${escapeHtml(nav.nav_mode)}</b>`
         + (tick.nav_truth ? ` · err <b>${tick.nav_truth.error_m.toFixed(1)} m</b>` : "") : "");
   }
@@ -392,12 +432,36 @@ export class OperationsView {
         ${tile("MEAN DETECT DELAY", r.mean_detection_delay_s === null ? "—" : `${r.mean_detection_delay_s.toFixed(0)} s`)}
       </div>
       ${r.episodes.length ? `<table class="r-table"><thead><tr><th>#</th><th>COMM JAMMING EPISODE</th><th>LINK DATA</th><th class="num">START</th><th class="num">DURATION</th><th class="num">FIRST ALARM</th><th class="num">ALARM COVERAGE</th><th class="num">JAMMER-IDLE POLLS</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="r-sub">No comm-jamming episodes in this scenario.</p>'}
+      ${this.commReport(r.communication)}
       ${this.navReport(r.navigation)}
       <table class="r-table"><thead><tr><th>AGENT</th><th>STATUS</th><th>VERSION</th></tr></thead><tbody>
         ${r.agents.map((a) => `<tr><td>${a.role} · ${escapeHtml(a.name)}</td><td class="${a.status === "ONLINE" ? "ok-text" : "dim"}">${a.status}</td><td>${escapeHtml(a.version)}</td></tr>`).join("")}
       </tbody></table>
       <ul class="r-notes">${r.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
     $("report-modal").classList.remove("hidden");
+  }
+
+  commReport(c) {
+    if (!c) return "";
+    const tile = (label, value, cls = "") => `<div class="r-tile"><div class="kpi-l">${label}</div><div class="kpi-v mono ${cls}">${value}</div></div>`;
+    const jam = c.pdr_under_jamming;
+    const rows = c.outages.map((o, i) => `
+      <tr><td>${i + 1}</td><td class="num">T+${shortClock(o.start_t)}</td><td class="num">${o.duration_s.toFixed(0)} s</td>
+        <td>${escapeHtml(o.diagnosis || "—")}</td>
+        <td class="num">${pct(o.pdr, 0)}</td><td class="num">${pct(o.baseline_pdr, 0)}</td>
+        <td class="${o.lost ? "bad-text" : ""}">${o.lost ? "LOST · " : ""}${o.restored ? '<span class="ok-text">restored</span>' : '<span class="bad-text">not restored</span>'}</td>
+        <td style="font-size:12px;color:var(--text-2)">${o.actions.map(escapeHtml).join("<br>") || "—"}</td></tr>`).join("");
+    return `
+      <div class="sub-head" style="margin-top:4px">AGENT-3 · 915 MHz TELEMETRY LINK</div>
+      <div class="r-tiles" style="margin-top:10px">
+        ${tile("PDR UNDER JAMMING", jam === null ? "—" : pct(jam))}
+        ${tile("STATIC RADIO (NO AGENT)", c.baseline_pdr_under_jamming === null ? "—" : pct(c.baseline_pdr_under_jamming), "warn")}
+        ${tile("LINK AVAILABILITY", pct(c.availability, 0))}
+        ${tile("TIME LINK LOST", `${c.lost_s.toFixed(0)} s`, c.lost_s > 0 ? "alarm" : "")}
+        ${tile("RE-KEYS · MAX EXCLUDED", `${c.rekeys} · ${c.max_channels_excluded} ch`)}
+      </div>
+      ${c.outages.length ? `<table class="r-table"><thead><tr><th>#</th><th class="num">START</th><th class="num">DURATION</th><th>DIAGNOSIS</th><th class="num">PDR (AGENT 3)</th><th class="num">PDR (STATIC)</th><th>OUTCOME</th><th>MITIGATIONS</th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<p class="r-sub">No link degradations in this scenario.</p>'}`;
   }
 
   navReport(n) {

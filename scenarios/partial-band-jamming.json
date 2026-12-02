@@ -1,0 +1,35 @@
+{
+  "id": "partial-band-jamming",
+  "name": "915 MHz partial-band jamming",
+  "mode": "map",
+  "preset": true,
+  "description": "Transit through a jammer covering half of the 902\u2013928 MHz band. Agent 3 excludes the jammed channels (adaptive hopping) and keeps the telemetry link up.",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 110,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "waypoints": [
+    {
+      "x": 4,
+      "y": 10
+    },
+    {
+      "x": 26,
+      "y": 10
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Partial-band jammer",
+      "x": 16,
+      "y": 10,
+      "radius_km": 4,
+      "recording": "constant_jammer_gaussian_20db.csv",
+      "rf_mode": "partial",
+      "coverage": 0.5
+    }
+  ]
+}

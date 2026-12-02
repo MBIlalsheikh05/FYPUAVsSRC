@@ -204,7 +204,7 @@ export class TacticalMap {
     }
   }
 
-  update({ x, y, heading, alarm, zoneId, gpsZoneId = null }) {
+  update({ x, y, heading, alarm, zoneId, gpsZoneId = null, linkState = null }) {
     this.trail.push(`${x.toFixed(3)},${this.sy(y).toFixed(3)}`);
     if (this.trail.length > 4000) this.trail.shift();
 
@@ -215,9 +215,14 @@ export class TacticalMap {
       "stroke-width": 1.6, "vector-effect": "non-scaling-stroke" }, trail);
 
     link.innerHTML = "";
+    // GCS–UAV line shows the 915 MHz link state from Agent 3 (falls back to Agent 1 alarm)
+    const lost = linkState ? linkState === "LOST" : alarm;
+    const degraded = linkState === "DEGRADED" || linkState === "RECOVERING";
+    const color = lost ? "#d03b3b" : degraded ? "#fab219" : "#0ca30c";
     el("line", { x1: this.scn.gcs.x, y1: this.sy(this.scn.gcs.y), x2: x, y2: this.sy(y),
-      stroke: alarm ? "#d03b3b" : "#0ca30c", "stroke-width": alarm ? 2.4 : 1.8, "stroke-opacity": 0.9,
-      "stroke-dasharray": alarm ? "6 5" : "none", class: alarm ? "link-alarm" : "", "vector-effect": "non-scaling-stroke" }, link);
+      stroke: color, "stroke-width": lost || degraded ? 2.4 : 1.8, "stroke-opacity": 0.9,
+      "stroke-dasharray": lost ? "6 5" : degraded ? "10 4" : "none", class: lost ? "link-alarm" : "",
+      "vector-effect": "non-scaling-stroke" }, link);
 
     uav.innerHTML = "";
     const g = el("g", { transform: `translate(${x} ${this.sy(y)}) rotate(${heading})` }, uav);

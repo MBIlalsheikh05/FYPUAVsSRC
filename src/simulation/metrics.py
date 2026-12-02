@@ -15,6 +15,19 @@ class ReportBuilder:
         self._episode = None
         self._prev_alarm = False
         self._prev_truth = False
+        # communication (Agent 3, 915 MHz link)
+        self.comm_ticks = 0
+        self.comm_pdr = 0.0
+        self.comm_baseline_pdr = 0.0
+        self.comm_jam_ticks = 0
+        self.comm_jam_pdr = 0.0
+        self.comm_jam_baseline_pdr = 0.0
+        self.comm_nominal = 0
+        self.comm_lost = 0
+        self.comm_max_excluded = 0
+        self.comm_key_epoch = 1
+        self.comm_outages = []
+        self._comm_outage = None
         # navigation (Agent 2)
         self.nav_errors = []
         self.nav_within = 0
@@ -22,6 +35,68 @@ class ReportBuilder:
         self.outages = []
         self._outage = None
         self._recovering = None
+
+    def add_comm(self, t, comm, pdr, baseline_pdr, jammed_channels):
+        """Agent 3 link performance vs the static-radio baseline under identical conditions."""
+        self.comm_ticks += 1
+        self.comm_pdr += pdr
+        self.comm_baseline_pdr += baseline_pdr
+        if jammed_channels > 0:
+            self.comm_jam_ticks += 1
+            self.comm_jam_pdr += pdr
+            self.comm_jam_baseline_pdr += baseline_pdr
+        if not comm:
+            return
+        state = comm["link_state"]
+        self.comm_nominal += state == "NOMINAL"
+        self.comm_lost += state == "LOST"
+        self.comm_max_excluded = max(self.comm_max_excluded, len(comm["channels"]["excluded"]))
+        self.comm_key_epoch = comm["encryption"]["key_epoch"]
+        if state != "NOMINAL":
+            if self._comm_outage is None:
+                self._comm_outage = {"start_t": t, "lost": False, "actions": [], "min_pdr": 1.0, "pdr_sum": 0.0, "n": 0,
+                                     "baseline_sum": 0.0, "diagnosis": comm["recovery"].get("diagnosis")}
+            o = self._comm_outage
+            o["lost"] |= state == "LOST"
+            o["min_pdr"] = min(o["min_pdr"], pdr)
+            o["pdr_sum"] += pdr
+            o["baseline_sum"] += baseline_pdr
+            o["n"] += 1
+            o["diagnosis"] = comm["recovery"].get("diagnosis") or o["diagnosis"]
+            action = comm["recovery"]["action"]
+            if action not in ("Monitoring", "Mitigation exhausted") and action not in o["actions"]:
+                o["actions"].append(action)
+        elif self._comm_outage is not None:
+            self._close_comm(t, restored=True)
+
+    def _close_comm(self, end_t, restored):
+        o = self._comm_outage
+        self.comm_outages.append({
+            "start_t": o["start_t"], "duration_s": end_t - o["start_t"], "restored": restored,
+            "lost": o["lost"], "diagnosis": o["diagnosis"], "min_pdr": o["min_pdr"],
+            "pdr": o["pdr_sum"] / o["n"], "baseline_pdr": o["baseline_sum"] / o["n"],
+            "actions": o["actions"],
+        })
+        self._comm_outage = None
+
+    def _communication(self):
+        if not self.comm_ticks:
+            return None
+        if self._comm_outage is not None:
+            self._close_comm(self._last_t + self.scenario.tick_seconds, restored=False)
+        n, j = self.comm_ticks, self.comm_jam_ticks
+        return {
+            "pdr": self.comm_pdr / n,
+            "baseline_pdr": self.comm_baseline_pdr / n,
+            "pdr_under_jamming": self.comm_jam_pdr / j if j else None,
+            "baseline_pdr_under_jamming": self.comm_jam_baseline_pdr / j if j else None,
+            "jammed_s": j * self.scenario.tick_seconds,
+            "availability": self.comm_nominal / n,
+            "lost_s": self.comm_lost * self.scenario.tick_seconds,
+            "max_channels_excluded": self.comm_max_excluded,
+            "rekeys": self.comm_key_epoch - 1,
+            "outages": self.comm_outages,
+        }
 
     def add_nav(self, t, nav, error_m, hold_error_m, gps_jammed_truth):
         """Record Agent 2's estimate against the true position (evaluation only)."""
@@ -160,6 +235,7 @@ class ReportBuilder:
             "episodes_detected": sum(e["first_alarm_delay_s"] is not None for e in self.episodes),
             "mean_detection_delay_s": sum(delays) / len(delays) if delays else None,
             "navigation": self._navigation(),
+            "communication": self._communication(),
             "agents": agent_board,
             "notes": [
                 "Link data is replayed from real JamShield recordings selected by scenario geometry; "
@@ -172,5 +248,10 @@ class ReportBuilder:
                 "MEMS / civil-GPS error parameters. Navigation errors are measured against the simulated "
                 "true position, which the agents never see. 'Last-fix hold' is the error if the UAV had "
                 "simply kept its last accepted GPS position.",
+                "Communication: the UAV-GCS telemetry link is modelled as a 915 MHz FHSS modem (50 channels, "
+                "902-928 MHz) with free-space path loss, thermal noise and jammer RF models; Agent 3 sees only "
+                "modem measurements. 'Static radio' is the same link with no mitigation, under identical "
+                "conditions. Link encryption is simulated (state and re-keying only). Agent 1 is trained on "
+                "JamShield Wi-Fi data as a proxy for 915 MHz link-quality features.",
             ],
         }

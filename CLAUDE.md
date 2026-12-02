@@ -239,7 +239,7 @@ Do not implement EKF or other advanced navigation techniques without first estab
 
 ## Agent 3 — Communication Recovery Agent
 
-**Status: Planned.**
+**Status: v1 implemented and tested (2026-11-20) at 915 MHz. Full details are in README.md under "Agent 3". Key decisions: link model `src/simulation/link915.py`; agent `src/agents/communication_recovery.py`; spec thresholds taken from the FYP-I Progress Report p.9; Agent 1 remains a JamShield Wi-Fi proxy (the user will request Agent 1 changes for 915 MHz if needed).**
 
 ### Responsibility
 
@@ -1141,7 +1141,7 @@ Only report metrics that the implemented simulation can actually measure.
 | 6 | Investigate distribution shift | Completed (Experiment 3) |
 | 7 | Improve and validate Agent 1 | Implemented and tested (v1, Experiment 4) |
 | 8 | Navigation Recovery Agent | Implemented and tested (v1 GPS/INS EKF, 2026-11-14) |
-| 9 | Communication Recovery Agent | Pending |
+| 9 | Communication Recovery Agent | Implemented and tested (v1, 915 MHz link, 2026-11-20) |
 | 10 | Decision and Coordination Agent | Pending |
 | 11 | Simulation environment | Implemented (2026-11-14): `src/simulation/`; scenario-driven replay of JamShield rows (map and timeline modes); tested |
 | 12 | Multi-agent integration | Framework implemented: `src/orchestration/` (adapter interface + orchestrator). Agent 1 live; Agents 2–4 OFFLINE adapters until built |

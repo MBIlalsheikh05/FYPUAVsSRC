@@ -106,7 +106,7 @@ export class ScenarioBuilder {
       if (tool === "jammer") {
         const n = this.nextJammerId();
         this.s.jammers.push({ id: n, label: "", x: p.x, y: p.y, radius_km: 3, recording: "constant_jammer_gaussian_20db.csv",
-          start_row: null, jams_comm: true, jams_gps: false, gps_radius_km: null });
+          start_row: null, jams_comm: true, jams_gps: false, gps_radius_km: null, rf_mode: "auto", coverage: null });
         this.selected = this.s.jammers.length - 1;
         this.setTool("select");
       }
@@ -210,6 +210,17 @@ export class ScenarioBuilder {
         </div>
         <select class="input" data-k="recording" ${j.jams_comm === false ? "disabled" : ""}>${this.jammingOptions(j.recording)}</select>
         <div class="grid-2">
+          <div><label class="field-label">915 MHz RF MODE</label>
+            <select class="input" data-k="rf_mode" ${j.jams_comm === false ? "disabled" : ""}>
+              ${[["auto", "Auto (by jammer type)"], ["partial", "Partial-band"], ["random_hop", "Random-hop"],
+                 ["follower", "Reactive follower"], ["barrage", "Barrage (all channels)"]]
+                .map(([v, t]) => `<option value="${v}" ${(j.rf_mode || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}
+            </select></div>
+          <div><label class="field-label">COVERAGE %</label><input class="input mono" data-k="coverage" type="number" min="5" max="100" step="5"
+            placeholder="default" value="${j.coverage ? Math.round(j.coverage * 100) : ""}"
+            ${j.jams_comm === false || !["partial", "random_hop"].includes(j.rf_mode) ? "disabled" : ""}></div>
+        </div>
+        <div class="grid-2">
           <div><label class="field-label">COMM RADIUS km</label><input class="input mono" data-k="radius_km" type="number" min="0.5" max="15" step="0.1" value="${j.radius_km}"></div>
           <div><label class="field-label">GPS RADIUS km</label><input class="input mono" data-k="gps_radius_km" type="number" min="0.5" max="25" step="0.1" placeholder="= comm radius" value="${j.gps_radius_km ?? ""}" ${j.jams_gps ? "" : "disabled"}></div>
           <div><label class="field-label">START ROW</label><input class="input mono" data-k="start_row" type="number" min="0" placeholder="random (seed)" value="${j.start_row ?? ""}" ${j.jams_comm === false ? "disabled" : ""}></div>
@@ -228,6 +239,8 @@ export class ScenarioBuilder {
           let v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
           if (k === "radius_km") v = Number(v);
           if (k === "gps_radius_km") v = v === "" ? null : Number(v);
+          if (k === "coverage") v = v === "" ? null : Math.min(1, Math.max(0.05, Number(v) / 100));
+          if (k === "rf_mode" && !["partial", "random_hop"].includes(v)) j.coverage = null;
           if (k === "start_row") v = v === "" ? null : parseInt(v, 10);
           j[k] = v;
           if (!j.jams_comm && !j.jams_gps) { j[k === "jams_comm" ? "jams_gps" : "jams_comm"] = true; }

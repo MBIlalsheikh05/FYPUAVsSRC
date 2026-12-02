@@ -204,6 +204,112 @@ export class TimeSeriesChart {
   }
 }
 
+/** 915 MHz spectrum: one bar per channel (Agent 3's noise scan), with learned baseline and hop-set state. */
+export class SpectrumChart {
+  constructor(canvas, { tooltip = null, nChannels = 50, fLow = 902.4, fHigh = 927.6 } = {}) {
+    this.canvas = canvas;
+    this.tooltip = tooltip;
+    this.n = nChannels;
+    this.fLow = fLow;
+    this.fHigh = fHigh;
+    this.data = null;
+    new ResizeObserver(() => this.request()).observe(canvas);
+    canvas.addEventListener("mousemove", (e) => this.hover(e));
+    canvas.addEventListener("mouseleave", () => { this.hoverIdx = null; this.tooltip?.classList.add("hidden"); this.request(); });
+  }
+
+  reset() { this.data = null; this.request(); }
+
+  /** scan, baseline: dBm arrays; inUse: Set of channel indexes in the hop set; jammedMargin: dB */
+  set(scan, baseline, inUse, jammedMargin = 10) {
+    this.data = { scan, baseline, inUse, jammedMargin };
+    this.request();
+  }
+
+  request() {
+    if (this.pending) return;
+    this.pending = true;
+    requestAnimationFrame(() => { this.pending = false; this.draw(); });
+  }
+
+  draw() {
+    const { ctx, w, h } = setupCanvas(this.canvas);
+    ctx.clearRect(0, 0, w, h);
+    const L = { l: 46, r: 10, t: 6, b: 18 };
+    const pw = w - L.l - L.r, ph = h - L.t - L.b;
+    const y0 = -125, y1 = -40;
+    const sy = (v) => L.t + (1 - (Math.min(Math.max(v, y0), y1) - y0) / (y1 - y0)) * ph;
+    this.geom = { L, pw };
+
+    ctx.font = "11px 'JetBrains Mono', Consolas, monospace";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "right";
+    for (const v of [-120, -100, -80, -60]) {
+      const y = Math.round(sy(v)) + 0.5;
+      ctx.strokeStyle = COLORS.grid;
+      ctx.beginPath(); ctx.moveTo(L.l, y); ctx.lineTo(L.l + pw, y); ctx.stroke();
+      ctx.fillStyle = COLORS.text3;
+      ctx.fillText(v, L.l - 6, y);
+    }
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left"; ctx.fillText(`${this.fLow.toFixed(0)} MHz`, L.l, h - 3);
+    ctx.textAlign = "center"; ctx.fillText("915", L.l + pw / 2, h - 3);
+    ctx.textAlign = "right"; ctx.fillText(`${this.fHigh.toFixed(0)}`, L.l + pw, h - 3);
+
+    if (!this.data) {
+      ctx.fillStyle = COLORS.text3; ctx.textAlign = "center"; ctx.font = "12px Inter, sans-serif";
+      ctx.fillText("Awaiting channel scan", L.l + pw / 2, L.t + ph / 2);
+      return;
+    }
+    const { scan, baseline, inUse, jammedMargin } = this.data;
+    const bw = pw / this.n;
+    for (let i = 0; i < this.n; i++) {
+      const jammed = scan[i] > baseline[i] + jammedMargin;
+      const used = inUse.has(i);
+      ctx.fillStyle = !used ? "#3a4656" : jammed ? COLORS.crit : COLORS.accent;
+      const x = L.l + i * bw + 1;
+      const top = sy(scan[i]);
+      ctx.fillRect(x, top, Math.max(1, bw - 2), L.t + ph - top);
+      if (!used) {  // excluded marker
+        ctx.fillStyle = COLORS.text3;
+        ctx.fillRect(x, L.t + ph - 3, Math.max(1, bw - 2), 3);
+      }
+      if (this.hoverIdx === i) {
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+        ctx.strokeRect(x - 0.5, top - 0.5, Math.max(1, bw - 2) + 1, L.t + ph - top + 1);
+      }
+    }
+    // learned clean baseline
+    ctx.strokeStyle = COLORS.text2; ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < this.n; i++) {
+      const x = L.l + (i + 0.5) * bw, y = sy(baseline[i]);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  hover(event) {
+    if (!this.data || !this.geom) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const { L, pw } = this.geom;
+    const i = Math.floor(((event.clientX - rect.left - L.l) / pw) * this.n);
+    if (i < 0 || i >= this.n) return;
+    this.hoverIdx = i;
+    const f = this.fLow + (i * (this.fHigh - this.fLow)) / (this.n - 1);
+    const { scan, baseline, inUse, jammedMargin } = this.data;
+    const jammed = scan[i] > baseline[i] + jammedMargin;
+    if (this.tooltip) {
+      this.tooltip.innerHTML = `CH ${i} · ${f.toFixed(2)} MHz<br><b>${scan[i].toFixed(1)} dBm</b> (baseline ${baseline[i].toFixed(1)})`
+        + `<br>${inUse.has(i) ? "in hop set" : "<span style='color:#a9b8c8'>excluded</span>"}${jammed ? " · <span style='color:#ff6b6b'>JAMMED</span>" : ""}`;
+      this.tooltip.style.left = `${event.clientX + 14}px`;
+      this.tooltip.style.top = `${event.clientY - 10}px`;
+      this.tooltip.classList.remove("hidden");
+    }
+    this.request();
+  }
+}
+
 /** Whole-mission strip: one lane per signal (ground truth and agent states), with playhead. */
 export class TimelineStrip {
   constructor(canvas, laneNames = ["COMM TRUTH", "AGENT-1"]) {
