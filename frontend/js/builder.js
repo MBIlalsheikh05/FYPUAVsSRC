@@ -12,8 +12,12 @@ function blankScenario(mode = "map") {
     gcs: { x: 3, y: 10 }, uav_speed_kmh: 120, waypoints: [], jammers: [],
     phases: mode === "timeline" ? [{ duration_ticks: 120, condition: "benign", start_row: null, gps_jammed: false }] : [],
     loiter: { x: 15, y: 10 }, loiter_radius_km: 3,
+    decision: { hold_timeout_s: 30, control: "active" },
   };
 }
+
+const RF_MODES = [["auto", "Auto (by jammer type)"], ["partial", "Partial-band"], ["random_hop", "Random-hop"],
+  ["follower", "Reactive follower"], ["barrage", "Barrage (all channels)"]];
 
 export class ScenarioBuilder {
   constructor(ctx, { onRun, onSaved }) {
@@ -67,6 +71,13 @@ export class ScenarioBuilder {
     num("b-speed", "uav_speed_kmh");
     num("b-tick", "tick_seconds");
     num("b-loiter-r", "loiter_radius_km");
+    $("b-hold").addEventListener("change", (e) => {
+      this.s.decision.hold_timeout_s = Math.min(600, Math.max(5, Number(e.target.value) || 30));
+      e.target.value = this.s.decision.hold_timeout_s;
+    });
+    for (const b of $("b-control").querySelectorAll("button")) {
+      b.addEventListener("click", () => { this.s.decision.control = b.dataset.control; this.renderAll(); });
+    }
 
     for (const b of $("b-mode").querySelectorAll("button")) {
       b.addEventListener("click", () => {
@@ -82,7 +93,7 @@ export class ScenarioBuilder {
     }
     $("b-wp-clear").addEventListener("click", () => { this.s.waypoints = []; this.renderAll(); });
     $("b-phase-add").addEventListener("click", () => {
-      this.s.phases.push({ duration_ticks: 60, condition: "benign", start_row: null });
+      this.s.phases.push({ duration_ticks: 60, condition: "benign", start_row: null, gps_jammed: false, rf_mode: "auto" });
       this.renderPhases();
     });
 
@@ -146,6 +157,7 @@ export class ScenarioBuilder {
   load(scenario) {
     this.s = structuredClone(scenario);
     this.s.phases = this.s.phases || [];
+    this.s.decision = { hold_timeout_s: 30, control: "active", ...(this.s.decision || {}) };
     this.selected = null;
     this.status("");
     this.renderAll();
@@ -162,6 +174,8 @@ export class ScenarioBuilder {
     $("b-speed").value = s.uav_speed_kmh;
     $("b-tick").value = s.tick_seconds;
     $("b-loiter-r").value = s.loiter_radius_km;
+    $("b-hold").value = s.decision.hold_timeout_s;
+    for (const b of $("b-control").querySelectorAll("button")) b.classList.toggle("on", b.dataset.control === s.decision.control);
     for (const b of $("b-mode").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === s.mode);
     $("b-map-section").classList.toggle("hidden", s.mode !== "map");
     $("b-timeline-section").classList.toggle("hidden", s.mode !== "timeline");
@@ -212,9 +226,7 @@ export class ScenarioBuilder {
         <div class="grid-2">
           <div><label class="field-label">915 MHz RF MODE</label>
             <select class="input" data-k="rf_mode" ${j.jams_comm === false ? "disabled" : ""}>
-              ${[["auto", "Auto (by jammer type)"], ["partial", "Partial-band"], ["random_hop", "Random-hop"],
-                 ["follower", "Reactive follower"], ["barrage", "Barrage (all channels)"]]
-                .map(([v, t]) => `<option value="${v}" ${(j.rf_mode || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}
+              ${RF_MODES.map(([v, t]) => `<option value="${v}" ${(j.rf_mode || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}
             </select></div>
           <div><label class="field-label">COVERAGE %</label><input class="input mono" data-k="coverage" type="number" min="5" max="100" step="5"
             placeholder="default" value="${j.coverage ? Math.round(j.coverage * 100) : ""}"
@@ -271,6 +283,10 @@ export class ScenarioBuilder {
         <div class="grid-2">
           <div><label class="field-label">DURATION (ticks)</label><input class="input mono" data-k="duration_ticks" type="number" min="1" value="${p.duration_ticks}"></div>
           <div><label class="field-label">START ROW</label><input class="input mono" data-k="start_row" type="number" min="0" placeholder="${p.condition === "benign" ? "—" : "random (seed)"}" value="${p.start_row ?? ""}" ${p.condition === "benign" ? "disabled" : ""}></div>
+          <div><label class="field-label">915 MHz RF MODE</label>
+            <select class="input" data-k="rf_mode" ${p.condition === "benign" ? "disabled" : ""}>
+              ${RF_MODES.map(([v, t]) => `<option value="${v}" ${(p.rf_mode || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}
+            </select></div>
         </div>`;
       card.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
         const act = b.dataset.act;

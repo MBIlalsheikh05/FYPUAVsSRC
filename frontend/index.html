@@ -37,6 +37,7 @@
         <span id="local-clock" class="mono">--:--:--</span>
       </div>
       <span id="run-state" class="pill pill-idle">STANDBY</span>
+      <span id="flight-chip" class="flight-chip idle" title="Flight mode commanded by Agent 4">FLIGHT —</span>
       <span id="threat-badge" class="threat threat-idle"><span class="threat-icon">◇</span><span class="threat-text">NO MISSION</span></span>
       <span id="conn" class="conn conn-down" title="Backend connection"><span class="dot"></span><span>OFFLINE</span></span>
     </div>
@@ -63,7 +64,7 @@
       <div class="panel-head"><span>AGENT STATUS BOARD</span><span id="agents-online" class="mono dim"></span></div>
       <div id="agent-board" class="agent-board"></div>
 
-      <div class="panel-head"><span>RECOVERY ACTION</span></div>
+      <div class="panel-head"><span id="decision-head">AGENT-4 · DECISION</span><span id="decision-sev" class="mono dim"></span></div>
       <div id="decision" class="decision decision-idle">
         <div class="decision-main">— STANDBY —</div>
         <div class="decision-sub">Awaiting mission start</div>
@@ -84,6 +85,8 @@
           <span class="lg"><i class="lg-link"></i>915 LINK OK</span>
           <span class="lg"><i class="lg-link degraded"></i>DEGRADED</span>
           <span class="lg"><i class="lg-link alarm"></i>LOST</span>
+          <span class="lg"><i class="lg-hold"></i>HOLD</span>
+          <span class="lg"><i class="lg-rtb"></i>RTB</span>
         </span>
       </div>
       <div class="map-wrap">
@@ -136,7 +139,9 @@
             <span class="lg"><i class="lg-sq fam-reactive"></i>REACTIVE</span>
             <span class="lg"><i class="lg-sq" style="background:var(--crit)"></i>ALARM / GPS LOST</span>
             <span class="lg"><i class="lg-sq" style="background:#8a6410"></i>GPS DEGRADED</span>
-            <span class="lg"><i class="lg-sq" style="background:var(--warn)"></i>INS / LINK DEGRADED</span>
+            <span class="lg"><i class="lg-sq" style="background:var(--warn)"></i>INS / LINK DEGRADED / HOLD</span>
+            <span class="lg"><i class="lg-sq" style="background:#2a4f7a"></i>MONITOR</span>
+            <span class="lg"><i class="lg-sq" style="background:#ff6b6b"></i>RTB</span>
           </span>
         </div>
         <canvas id="timeline" class="timeline"></canvas>
@@ -173,6 +178,16 @@
           <div><label class="field-label">SEED</label><input id="b-seed" class="input mono" type="number" min="0"></div>
           <div><label class="field-label">UAV SPEED km/h</label><input id="b-speed" class="input mono" type="number" min="1" max="600"></div>
           <div><label class="field-label">TICK (s)</label><input id="b-tick" class="input mono" type="number" min="0.1" step="0.1"></div>
+        </div>
+
+        <div class="sub-head">AGENT-4 DECISION</div>
+        <div class="grid-2">
+          <div><label class="field-label">CONTROL</label>
+            <div class="seg" id="b-control">
+              <button data-control="active" title="Agent 4's HOLD / RTB commands fly the UAV">ACTIVE</button>
+              <button data-control="advisory" title="Agent 4 decides and explains; the UAV keeps flying the plan">ADVISORY</button>
+            </div></div>
+          <div><label class="field-label">HOLD TIMEOUT → RTB (s)</label><input id="b-hold" class="input mono" type="number" min="5" max="600" step="5"></div>
         </div>
 
         <div id="b-map-section">

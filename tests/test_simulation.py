@@ -37,13 +37,23 @@ def test_presets_validate():
         validate_recordings(scenario, STORE)
 
 
-def test_offline_agents_produce_no_output():
+def test_all_agents_online_and_decision_made():
     ticks, _ = run(load("constant-jammer-corridor"))
     for tick in ticks:
-        assert tick["agents"]["agent4"] == {"status": "OFFLINE", "output": None}
-        assert tick["decision"]["status"] == "NO DECISION"
-        for agent_id in ("agent1", "agent2", "agent3"):
+        for agent_id in ("agent1", "agent2", "agent3", "agent4"):
             assert tick["agents"][agent_id]["status"] == "ONLINE"
+        assert tick["decision"]["status"] == "DECIDED"
+        assert tick["decision"]["action"] and tick["decision"]["severity"] in ("LOW", "MEDIUM", "HIGH")
+
+
+def test_offline_agent_reports_no_decision():
+    from src.orchestration.agents import OfflineAgent, default_agents
+    agents = default_agents()[:3] + [OfflineAgent("agent4", "AGENT-4", "Decision & Coordination", "offline test")]
+    orch = Orchestrator(agents)
+    engine = SimulationEngine(load("rapid-timeline-test"), STORE, orch, BENIGN_LEVEL)
+    tick = next(engine.ticks())
+    assert tick["agents"]["agent4"] == {"status": "OFFLINE", "output": None}
+    assert tick["decision"]["status"] == "NO DECISION"
 
 
 def test_gps_denied_corridor_navigation():

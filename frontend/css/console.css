@@ -97,7 +97,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .left-col { grid-area: left; }
 .map-panel { grid-area: map; }
 .right-col { grid-area: right; }
-.panel.bottom-row { grid-area: bottom; display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 0; }
+.panel.bottom-row { grid-area: bottom; display: grid; grid-template-columns: minmax(0, 1fr) 560px; grid-template-rows: minmax(0, 1fr); gap: 0; }
+.bottom-row > .timeline-block, .bottom-row > .log-block { min-height: 0; }
 
 .panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
@@ -180,6 +181,46 @@ textarea.input { resize: vertical; }
 .decision-sub { font-size: 12.5px; color: var(--text-3); margin-top: 4px; }
 .decision-offline { border-color: rgba(250, 178, 25, 0.45); }
 .decision-offline .decision-main { color: var(--warn); }
+
+/* ---- Agent 4 decision panel */
+.decision.live { border-style: solid; border-left-width: 4px; background: var(--bg); }
+.decision.act-CONTINUE { border-color: rgba(12, 163, 12, 0.55); }
+.decision.act-CONTINUE .decision-main { color: var(--good-text); }
+.decision.act-MONITOR { border-color: rgba(57, 135, 229, 0.6); }
+.decision.act-MONITOR .decision-main { color: #7fb3f0; }
+.decision.act-CONTINUE_COMM, .decision.act-CONTINUE_INS { border-color: rgba(250, 178, 25, 0.6); }
+.decision.act-CONTINUE_COMM .decision-main, .decision.act-CONTINUE_INS .decision-main { color: var(--warn); }
+.decision.act-HOLD { border-color: var(--warn); background: rgba(250, 178, 25, 0.08); }
+.decision.act-HOLD .decision-main { color: var(--warn); }
+.decision.act-RTB { border-color: var(--crit); background: rgba(208, 59, 59, 0.12); }
+.decision.act-RTB .decision-main { color: var(--crit-text); }
+.decision-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sev { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; }
+.sev.LOW { color: var(--good-text); border-color: rgba(12, 163, 12, 0.6); }
+.sev.MEDIUM { color: #111; background: var(--warn); border-color: var(--warn); }
+.sev.HIGH { color: #fff; background: var(--crit); border-color: var(--crit); }
+.score-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 7px; font-size: 10.5px; color: var(--text-3); font-family: var(--mono); }
+.score-cell > span { display: flex; justify-content: space-between; letter-spacing: 0.04em; }
+.score-cell b { color: var(--text-2); font-weight: 600; }
+.score-bar { height: 5px; background: #1a2430; border-radius: 3px; overflow: hidden; margin-top: 2px; }
+.score-bar > div { height: 100%; border-radius: 3px; }
+.decision-reasons { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--text-2); line-height: 1.35; }
+.decision-reasons li::before { content: "▸ "; color: var(--text-3); }
+.decision-rule { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+.hold-meter { margin-top: 7px; height: 7px; border-radius: 4px; background: #1a2430; overflow: hidden; }
+.hold-meter > div { height: 100%; background: var(--warn); transition: width 0.2s linear; }
+.decision-foot { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); }
+.flight-chip { font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-2); color: var(--text-3); }
+.flight-chip.MISSION { color: var(--good-text); border-color: rgba(12, 163, 12, 0.6); }
+.flight-chip.HOLD { color: #111; background: var(--warn); border-color: var(--warn); }
+.flight-chip.RTB { color: #fff; background: var(--crit); border-color: var(--crit); animation: blink 1.2s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.65; } }
+.lg-hold { width: 12px; height: 12px; border-radius: 50%; border: 2px dashed var(--warn); }
+.lg-rtb { width: 18px; height: 0; border-top: 2px dashed #ff6b6b; }
+.hold-orbit { animation: pulse-orbit 1.6s ease-in-out infinite; }
+@keyframes pulse-orbit { 50% { stroke-opacity: 0.45; } }
+.agent.dec-HOLD { border-left-color: var(--warn); }
+.agent.dec-RTB { border-left-color: var(--crit); background: rgba(208, 59, 59, 0.09); }
 
 /* --------------------------------------------------------------- map */
 .map-wrap { position: relative; flex: 1; min-height: 0; background: #0a0f15; }

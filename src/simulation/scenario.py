@@ -53,6 +53,14 @@ class Phase(BaseModel):
     condition: str  # "benign" or a jamming recording id (comm link)
     start_row: int | None = Field(default=None, ge=0)
     gps_jammed: bool = False
+    rf_mode: Literal["auto", "partial", "random_hop", "follower", "barrage"] = "auto"
+
+
+class DecisionSettings(BaseModel):
+    """Agent 4 settings. 'active': its HOLD / RTB commands fly the UAV;
+    'advisory': it decides and explains, but the UAV keeps flying the plan."""
+    hold_timeout_s: float = Field(default=30.0, ge=5, le=600)
+    control: Literal["active", "advisory"] = "active"
 
 
 class Scenario(BaseModel):
@@ -75,6 +83,8 @@ class Scenario(BaseModel):
     phases: list[Phase] = Field(default_factory=list)
     loiter: Point = Point(x=15, y=10)
     loiter_radius_km: float = Field(default=3.0, gt=0, le=10)
+
+    decision: DecisionSettings = DecisionSettings()
 
     @model_validator(mode="after")
     def _check_mode(self):

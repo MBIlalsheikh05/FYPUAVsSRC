@@ -1,8 +1,8 @@
 """Agent adapters: one common interface for every agent in the orchestration.
 
-Agents 1-3 are implemented. Agent 4 is an OFFLINE adapter: it reports
-their status and return no output. When a real agent is built, it gets an
-adapter with the same interface and the orchestrator does not change.
+All four agents are implemented. `OfflineAgent` remains for agents that
+are not built: it reports its status and returns no output, and the
+orchestrator handles it without change.
 """
 
 import time
@@ -142,6 +142,38 @@ class CommunicationRecoveryAdapter(AgentAdapter):
         return report
 
 
+class DecisionCoordinationAdapter(AgentAdapter):
+    id = "agent4"
+    name = "Decision & Coordination"
+    role = "AGENT-4"
+    version = "v1 · rules + weighted severity"
+    description = "Combines Agents 1-3 into one mission response: continue, hold, or return to base."
+    status = ONLINE
+
+    def __init__(self, policy="agent4", overrides=None):
+        self.policy = policy
+        self.overrides = overrides or {}  # DecisionConfig fields (evaluation / sensitivity runs)
+        self.agent = None
+
+    def spawn(self):
+        return DecisionCoordinationAdapter(self.policy, self.overrides)  # timers and latches are per run
+
+    def step(self, context):
+        from dataclasses import replace
+
+        from src.agents.decision_coordination import POLICIES, DecisionConfig
+
+        if self.agent is None:
+            settings = context.get("decision_settings") or {}
+            params = {k: settings[k] for k in ("hold_timeout_s",) if k in settings}
+            params.update(self.overrides)
+            cfg = replace(DecisionConfig(), **params)
+            self.agent = POLICIES[self.policy](cfg, gcs_km=context.get("mission", {}).get("gcs_km"))
+        outputs = context.get("agent_outputs", {})
+        return self.agent.step(outputs.get("agent1"), outputs.get("agent2"), outputs.get("agent3"),
+                               context.get("t", 0.0), context.get("dt", 1.0))
+
+
 class OfflineAgent(AgentAdapter):
     status = OFFLINE
 
@@ -156,11 +188,11 @@ class OfflineAgent(AgentAdapter):
         return None
 
 
-def default_agents():
+def default_agents(policy="agent4"):
+    """policy: 'agent4' (the real agent) or a baseline from decision_coordination.POLICIES."""
     return [
         JammerDetectionAdapter(),
         NavigationRecoveryAdapter(),
         CommunicationRecoveryAdapter(),
-        OfflineAgent("agent4", "AGENT-4", "Decision & Coordination",
-                     "Combines agent outputs and selects the mission response (planned)."),
+        DecisionCoordinationAdapter(policy),
     ]

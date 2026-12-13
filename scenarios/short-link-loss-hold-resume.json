@@ -1,0 +1,33 @@
+{
+  "id": "short-link-loss-hold-resume",
+  "name": "Short link loss \u2014 hold & resume",
+  "mode": "timeline",
+  "preset": true,
+  "description": "Loitering UAV meets a 20 s barrage across the whole 915 MHz band. The link is lost, Agent 4 orders a safe hold; when the jammer stops and the link is stable again, the mission resumes.",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 110,
+  "gcs": {
+    "x": 3,
+    "y": 10
+  },
+  "loiter": {
+    "x": 15,
+    "y": 10
+  },
+  "loiter_radius_km": 3,
+  "phases": [
+    {
+      "duration_ticks": 90,
+      "condition": "benign"
+    },
+    {
+      "duration_ticks": 20,
+      "condition": "constant_jammer_gaussian_25db.csv",
+      "rf_mode": "barrage"
+    },
+    {
+      "duration_ticks": 120,
+      "condition": "benign"
+    }
+  ]
+}

@@ -69,6 +69,8 @@ class Orchestrator:
         decision_agent = self.by_id["agent4"]
         if decision_agent.status == ONLINE and outputs.get("agent4"):
             decision = outputs["agent4"]
+            for e in decision.pop("events", []):
+                events.append({**e, "source": "AGENT-4"})
         else:
             decision = {
                 "action": None,
@@ -81,6 +83,7 @@ class Orchestrator:
                 a.id: {"status": a.status, "output": outputs[a.id]} for a in self.agents
             },
             "threat_level": THREAT_JAMMING if alarm else THREAT_NOMINAL,
+            "severity": decision.get("severity"),
             "decision": decision,
             "events": events,
         }

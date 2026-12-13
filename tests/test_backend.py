@@ -29,11 +29,11 @@ def main():
         assert client.get("/api/health").json()["status"] == "ok"
         assert len(client.get("/api/recordings").json()) == 20
         agents = client.get("/api/agents").json()
-        assert [a["status"] for a in agents] == ["ONLINE", "ONLINE", "ONLINE", "OFFLINE"]
+        assert [a["status"] for a in agents] == ["ONLINE"] * 4
         print("PASS health / recordings / agents")
 
         scenarios = client.get("/api/scenarios").json()
-        assert sum(s["preset"] for s in scenarios) == 11
+        assert sum(s["preset"] for s in scenarios) == 13
         assert client.put("/api/scenarios/clean-patrol",
                           json={**TEST_SCENARIO, "name": "x"}).status_code == 403
         print("PASS presets listed and read-only")
@@ -62,7 +62,9 @@ def main():
                 ticks.append(msg)
         assert len(ticks) == 40
         assert ticks[25]["condition"]["kind"] == "jamming"
-        assert ticks[25]["agents"]["agent4"]["status"] == "OFFLINE"
+        assert ticks[25]["agents"]["agent4"]["status"] == "ONLINE"
+        assert ticks[25]["decision"]["action"] and "flight" in ticks[25]
+        assert report["decision"] is not None
         assert ticks[25]["agents"]["agent2"]["output"]["nav_mode"] == "GPS/INS"
         assert report["completed"] and len(report["episodes"]) == 1
         print(f"PASS websocket run: {len(ticks)} ticks, detection={report['jamming']['detection_rate']:.2f}, "

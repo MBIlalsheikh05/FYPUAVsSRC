@@ -23,7 +23,7 @@ export class OperationsView {
       nav: new TimeSeriesChart($("chart-nav"), { color: "#199e70", series2: { color: "#fab219", name: "95% bound" },
         yMin: 0, minSpan: 10, unit: "m", name: "Position error (truth)", tooltip: tip }),
     };
-    this.timeline = new TimelineStrip($("timeline"), ["COMM TRUTH", "AGENT-1", "AGENT-3 LINK", "GPS SIGNAL", "AGENT-2 NAV"]);
+    this.timeline = new TimelineStrip($("timeline"), ["COMM TRUTH", "AGENT-1", "AGENT-3 LINK", "GPS SIGNAL", "AGENT-2 NAV", "AGENT-4 DECISION"]);
     this.renderAgents(ctx.agents);
     this.renderSpeed();
     this.bind();
@@ -157,6 +157,8 @@ export class OperationsView {
     this.lastDelay = null;
     this.report = null;
     this.renderAgents(init.agents);
+    this.setFlight(null);
+    $("decision-sev").textContent = "";
     const starts = Object.entries(init.start_rows)
       .filter(([rec]) => !rec.startsWith("data_benign"))
       .map(([rec, row]) => `${this.ctx.recordings[rec]?.label || rec} @ row ${row}`).join(" · ");
@@ -200,9 +202,12 @@ export class OperationsView {
     const nav = tick.agents.agent2?.output;
     const comm = tick.agents.agent3?.output;
     const gpsEnv = tick.gps_env || {};
+    const flight = tick.flight || { mode: "MISSION" };
     this.map.update({ x: uav.x, y: uav.y, heading: uav.heading, alarm, zoneId: condition.zone_id,
-      gpsZoneId: gpsEnv.jammed ? gpsEnv.jammer : null, linkState: comm?.link_state });
+      gpsZoneId: gpsEnv.jammed ? gpsEnv.jammer : null, linkState: comm?.link_state, flightMode: flight.mode });
     this.map.updateEstimate(nav);
+    this.map.updateFlight(flight, tick.decision);
+    this.setFlight(flight.mode);
     this.setHud(tick);
 
     // threat badge
@@ -265,8 +270,12 @@ export class OperationsView {
     const gpsColor = cn0 === undefined || cn0 === null ? null : cn0 < 28 ? COLORS.crit : cn0 < 35 ? "#8a6410" : "#1a2a1d";
     const navColor = !nav ? null : ins ? COLORS.warn : nav.nav_mode === "GPS DEGRADED" ? "#8a6410" : "#1a2a1d";
     const linkColor = !comm ? null : comm.link_state === "LOST" ? COLORS.crit : linkBad ? COLORS.warn : "#1a2a1d";
+    const act = tick.decision?.action;
+    const decColor = !act ? null : { CONTINUE: "#1a2a1d", MONITOR: "#2a4f7a", CONTINUE_COMM: "#8a6410",
+      CONTINUE_INS: "#8a6410", HOLD: COLORS.warn, RTB: "#ff6b6b" }[act];
+    if (tick.total_ticks_est) this.timeline.setTotal(tick.total_ticks_est);
     this.timeline.set(tick.tick, [jamming ? famColor : FAMILY_COLORS.benign, alarm ? COLORS.crit : "#1a2a1d",
-      linkColor, gpsColor, navColor]);
+      linkColor, gpsColor, navColor, decColor]);
 
     // agents + decision
     this.updateAgents(tick.agents);
@@ -279,8 +288,13 @@ export class OperationsView {
   renderAgents(agents) {
     const board = $("agent-board");
     board.innerHTML = "";
+    const dec = agents.find((a) => a.id === "agent4");
+    $("decision-head").innerHTML = dec?.status === "ONLINE"
+      ? `${dec.role} DECISION <span class="agent-status on" style="display:inline-flex;margin-left:6px">ONLINE</span>`
+      : "RECOVERY ACTION";
     for (const a of agents) {
       const online = a.status === "ONLINE";
+      if (a.id === "agent4" && online) continue; // its live output is the decision panel below
       const card = document.createElement("div");
       card.className = `agent${online ? "" : " offline"}`;
       card.id = `card-${a.id}`;
@@ -296,7 +310,8 @@ export class OperationsView {
         <div class="agent-top"><span class="agent-role">${a.role}</span>
           <span class="agent-status ${online ? "on" : "off"}">${a.status}</span></div>
         <div><span class="agent-name">${escapeHtml(a.name)}</span><span class="agent-ver">${escapeHtml(a.version)}</span></div>
-        ${online ? `<div class="agent-out">${a.id === "agent2" ? this.navIdle() : a.id === "agent3" ? this.commIdle() : this.agentIdle()}</div>` : ""}`;
+        ${online ? `<div class="agent-out">${a.id === "agent2" ? this.navIdle() : a.id === "agent3" ? this.commIdle()
+          : a.id === "agent4" ? this.decisionIdle() : this.agentIdle()}</div>` : ""}`;
       board.appendChild(card);
     }
     $("agents-online").textContent = `${agents.filter((a) => a.status === "ONLINE").length}/${agents.length} ONLINE`;
@@ -350,9 +365,26 @@ export class OperationsView {
       <div class="rec ${rec.level}">${rec.level === "ok" ? "✔" : rec.level === "caution" ? "⚠" : "⛔"} ${escapeHtml(rec.text)}</div>`;
   }
 
+  decisionIdle() {
+    return `<div class="agent-row"><span class="sev LOW">STANDBY</span><span>rules + weighted severity</span></div>
+      <div class="agent-row dim"><span>score —</span><span>latency —</span></div>`;
+  }
+
+  updateDecisionCard(d) {
+    const card = $("card-agent4");
+    if (!card || !d) return;
+    card.classList.toggle("dec-HOLD", d.action === "HOLD");
+    card.classList.toggle("dec-RTB", d.action === "RTB");
+    card.querySelector(".agent-out").innerHTML = `
+      <div class="agent-row"><span class="sev ${d.severity}">${d.severity}</span>
+        <span title="${escapeHtml(d.label)}">${escapeHtml(d.label)}</span></div>
+      <div class="agent-row dim"><span>score ${d.score.toFixed(2)} · rule ${d.rule}</span><span>${d.latency_ms.toFixed(2)} ms</span></div>`;
+  }
+
   updateAgents(agents) {
     this.updateNavCard(agents.agent2?.output);
     this.updateCommCard(agents.agent3?.output);
+    this.updateDecisionCard(agents.agent4?.output);
     const out = agents.agent1.output;
     const card = $("card-agent1");
     if (!card || !out) return;
@@ -365,15 +397,47 @@ export class OperationsView {
       <div class="agent-row dim"><span>conf ${pct(out.confidence, 0)} · noise ${this.lastNoise ?? "—"} dBm</span><span>${out.latency_ms.toFixed(1)} ms</span></div>`;
   }
 
-  updateDecision(decision) {
+  updateDecision(d) {
     const box = $("decision");
-    if (decision.status === "NO DECISION") {
+    if (d.status === "NO DECISION") {
       box.className = "decision decision-offline";
-      box.innerHTML = `<div class="decision-main">⚠ NO DECISION</div><div class="decision-sub">${escapeHtml(decision.reason)} — no automated recovery action is taken.</div>`;
-    } else {
-      box.className = "decision";
-      box.innerHTML = `<div class="decision-main">${escapeHtml(decision.action || decision.status)}</div><div class="decision-sub">${escapeHtml(decision.reason || "")}</div>`;
+      box.innerHTML = `<div class="decision-main">⚠ NO DECISION</div><div class="decision-sub">${escapeHtml(d.reason)} — no automated recovery action is taken.</div>`;
+      $("decision-sev").textContent = "";
+      return;
     }
+    const icon = { CONTINUE: "✔", MONITOR: "◉", CONTINUE_COMM: "⚠", CONTINUE_INS: "⚠", HOLD: "⏸", RTB: "⮌" }[d.action] || "";
+    const cell = (name, v, color, title) => `<div class="score-cell" title="${title}"><span>${name}<b>${v.toFixed(2)}</b></span>
+      <div class="score-bar"><div style="width:${(100 * v).toFixed(0)}%;background:${color}"></div></div></div>`;
+    const w = d.weights;
+    const sevColor = { LOW: COLORS.good, MEDIUM: COLORS.warn, HIGH: COLORS.crit }[d.severity];
+    let extra = "";
+    if (d.hold) {
+      const f = Math.min(1, d.hold.elapsed_s / d.hold.timeout_s);
+      extra = `<div class="hold-meter"><div style="width:${(100 * f).toFixed(0)}%"></div></div>
+        <div class="decision-foot"><span>HOLD ${Math.round(d.hold.elapsed_s)} s</span><span>RTB at ${Math.round(d.hold.timeout_s)} s if not restored</span></div>`;
+    } else if (d.rtb) {
+      extra = `<div class="decision-foot"><span>${d.rtb.arrived ? "✔ OVERHEAD BASE" : `TO BASE ${d.rtb.distance_km?.toFixed(2) ?? "—"} km`}</span>
+        <span>${d.rtb.arrived ? `since T+${shortClock(d.rtb.since_s)}` : `ETA ${d.rtb.eta_s ?? "—"} s`}</span></div>`;
+    }
+    box.className = `decision live act-${d.action}`;
+    box.innerHTML = `
+      <div class="decision-top"><span class="decision-main">${icon} ${escapeHtml(d.label)}</span><span class="sev ${d.severity}">${d.severity}</span></div>
+      <ul class="decision-reasons">${d.reasons.slice(0, 2).map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+      ${extra}
+      <div class="score-bars">
+        ${cell("LINK", d.components.comm, COLORS.accent, `Agent 3 link hazard · weight ${w.comm}`)}
+        ${cell("NAV", d.components.nav, "#199e70", `Agent 2 navigation hazard · weight ${w.nav}`)}
+        ${cell("JAM", d.components.threat, "#d95926", `Agent 1 attack probability (5 s mean) · weight ${w.threat}`)}
+        ${cell("SCORE", d.score, sevColor, `weighted score: ${w.comm}·comm + ${w.nav}·nav + ${w.threat}·threat`)}
+      </div>
+      <div class="decision-foot"><span class="decision-rule">RULE ${d.rule} · CMD ${d.flight_command}</span><span>${d.latency_ms.toFixed(2)} ms</span></div>`;
+    $("decision-sev").textContent = `${d.holds} hold${d.holds === 1 ? "" : "s"}`;
+  }
+
+  setFlight(mode) {
+    const chip = $("flight-chip");
+    chip.className = `flight-chip ${mode || "idle"}`;
+    chip.textContent = mode ? `FLIGHT · ${mode === "HOLD" ? "SAFE HOLD" : mode === "RTB" ? "RETURN TO BASE" : "MISSION"}` : "FLIGHT —";
   }
 
   setHud(tick) {
@@ -395,7 +459,10 @@ export class OperationsView {
       + (c.zone_id ? ` · ZONE ${escapeHtml(c.zone_id)}` : "") + (c.phase ? ` · PHASE ${c.phase}` : "")
       + (comm ? `<br>915 LINK <b style="color:${lc}">${comm.link_state}</b> · PDR <b>${(100 * comm.pdr).toFixed(0)}%</b> · ${comm.channels.active}/50 ch` : "")
       + (nav ? `<br>GPS <b style="color:${gpsColor}">${gpsState}</b> · NAV <b style="color:${nav.nav_mode === "INS ONLY" ? COLORS.warn : COLORS.goodText}">${escapeHtml(nav.nav_mode)}</b>`
-        + (tick.nav_truth ? ` · err <b>${tick.nav_truth.error_m.toFixed(1)} m</b>` : "") : "");
+        + (tick.nav_truth ? ` · err <b>${tick.nav_truth.error_m.toFixed(1)} m</b>` : "") : "")
+      + (tick.flight ? `<br>FLIGHT <b style="color:${{ HOLD: COLORS.warn, RTB: COLORS.critText }[tick.flight.mode] || COLORS.goodText}">${tick.flight.mode}</b>`
+        + (tick.flight.hold?.resume_at_s != null ? ` · rejoin route in ${Math.ceil(tick.flight.hold.resume_at_s)} s` : "")
+        + (this.scenario?.decision?.control === "advisory" ? ` · <span style="color:${COLORS.warn}">AGENT-4 ADVISORY</span>` : "") : "");
   }
 
   log(e) {
@@ -432,6 +499,7 @@ export class OperationsView {
         ${tile("MEAN DETECT DELAY", r.mean_detection_delay_s === null ? "—" : `${r.mean_detection_delay_s.toFixed(0)} s`)}
       </div>
       ${r.episodes.length ? `<table class="r-table"><thead><tr><th>#</th><th>COMM JAMMING EPISODE</th><th>LINK DATA</th><th class="num">START</th><th class="num">DURATION</th><th class="num">FIRST ALARM</th><th class="num">ALARM COVERAGE</th><th class="num">JAMMER-IDLE POLLS</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="r-sub">No comm-jamming episodes in this scenario.</p>'}
+      ${this.decisionReport(r.decision)}
       ${this.commReport(r.communication)}
       ${this.navReport(r.navigation)}
       <table class="r-table"><thead><tr><th>AGENT</th><th>STATUS</th><th>VERSION</th></tr></thead><tbody>
@@ -439,6 +507,33 @@ export class OperationsView {
       </tbody></table>
       <ul class="r-notes">${r.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
     $("report-modal").classList.remove("hidden");
+  }
+
+  decisionReport(d) {
+    if (!d) return "";
+    const tile = (label, value, cls = "") => `<div class="r-tile"><div class="kpi-l">${label}</div><div class="kpi-v mono ${cls}">${value}</div></div>`;
+    const f = d.flight || {};
+    const outcome = !f.final_mode ? "—" : f.rtb ? (f.rtb.arrived ? "RTB · ARRIVED" : "RTB · EN ROUTE") : f.mission_completed ? "COMPLETED" : "INCOMPLETE";
+    const t = d.time_by_action_s;
+    const share = ["CONTINUE", "MONITOR", "CONTINUE_COMM", "CONTINUE_INS", "HOLD", "RTB"]
+      .filter((k) => t[k]).map((k) => `${k.replace("CONTINUE_", "CONT·")} ${Math.round(t[k])} s`).join(" · ");
+    const reaction = d.reaction_s.length ? `${Math.max(...d.reaction_s).toFixed(0)} s` : "—";
+    const rows = d.decisions.map((x) => `
+      <tr><td class="num">T+${shortClock(x.t)}</td><td><span class="sev ${x.severity}">${x.severity}</span></td>
+        <td>${escapeHtml(x.label)}</td><td class="mono">${x.rule}</td>
+        <td style="font-size:12px;color:var(--text-2)">${escapeHtml(x.reason)}</td></tr>`).join("");
+    return `
+      <div class="sub-head" style="margin-top:4px">AGENT-4 · DECISION &amp; MISSION OUTCOME
+        <span class="dim">(${d.control === "advisory" ? "ADVISORY — UAV flew the plan" : "ACTIVE control"} · hold timeout ${d.hold_timeout_s} s)</span></div>
+      <div class="r-tiles" style="margin-top:10px">
+        ${tile("MISSION OUTCOME", outcome, f.rtb ? "warn" : f.mission_completed ? "" : "alarm")}
+        ${tile("UNSAFE EXPOSURE", `${d.unsafe_exposure_s.toFixed(0)} s`, d.unsafe_exposure_s > 0 ? "alarm" : "")}
+        ${tile("HOLDS · HOLD TIME", `${f.holds ?? 0} · ${Math.round(f.hold_time_s ?? 0)} s`)}
+        ${tile("RTB MISS AT BASE", f.rtb?.miss_m != null ? `${f.rtb.miss_m.toFixed(0)} m` : "—")}
+        ${tile("REACTION · MAX COMPUTE", `${reaction} · ${d.latency_ms_max.toFixed(1)} ms`)}
+      </div>
+      <p class="r-sub">Time by action: ${share}</p>
+      <table class="r-table"><thead><tr><th class="num">TIME</th><th>SEVERITY</th><th>DECISION</th><th>RULE</th><th>REASON</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   commReport(c) {

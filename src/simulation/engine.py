@@ -17,6 +17,7 @@ import random
 from src.simulation.link915 import (
     DEFAULT_SETTINGS, JammerRF, Link915, RadioSettings, default_coverage, default_rf_mode,
 )
+from src.simulation.flight import HOLD, MISSION, RTB, FlightController
 from src.simulation.metrics import ReportBuilder
 from src.simulation.path import OrbitPath, RoutePath, compass_deg
 from src.simulation.recordings import BENIGN, scenario_family, scenario_label
@@ -55,7 +56,12 @@ class SimulationEngine:
 
         self.gps_zones = [(j.x * 1000, j.y * 1000, j.gps_radius * 1000) for j in s.jammers if j.jams_gps]
         x0, y0, h0 = self.path.state(0.0)[:3]
-        self.mission = {"start_m": (x0, y0), "heading_rad": h0}
+        self.mission = {"start_m": (x0, y0), "heading_rad": h0, "gcs_km": (s.gcs.x, s.gcs.y)}
+        # closed loop: Agent 4's HOLD / RTB commands fly the UAV (unless advisory)
+        self.flight = FlightController(self.path, self.path.speed, (s.gcs.x * 1000, s.gcs.y * 1000),
+                                       timeline=s.mode == "timeline")
+        self.control_active = s.decision.control == "active"
+        self.planned_ticks = self.total_ticks
 
         # 915 MHz telemetry link: comm jammers as RF emitters
         self.benign_level = benign_level_dbm
@@ -75,7 +81,7 @@ class SimulationEngine:
             self.timeline_rf = {}
             for i, p in enumerate(s.phases):
                 if p.condition != BENIGN:
-                    mode = default_rf_mode(scenario_family(p.condition))
+                    mode = p.rf_mode if p.rf_mode != "auto" else default_rf_mode(scenario_family(p.condition))
                     self.timeline_rf[i] = JammerRF(f"P{i + 1}", s.loiter.x + 1.5, s.loiter.y, 4.0, mode,
                                                    default_coverage(mode))
             self.link = Link915(list(self.timeline_rf.values()), seed=s.seed * 104729 + 3)
@@ -188,24 +194,51 @@ class SimulationEngine:
         dt = s.tick_seconds
         prev_condition, prev_leg, prev_gps_jam = None, None, None
         hold_fix = None  # last GPS fix the navigation agent accepted (baseline)
+        fc = self.flight
+        command, est_offset = MISSION, (0.0, 0.0)
+        prev_mode, end_tick = MISSION, None
+        # timeline runs keep their phase schedule; map runs end when the route (or RTB) is done
+        tick_limit = self.planned_ticks if s.mode == "timeline" else s.max_ticks
 
-        for tick in range(self.total_ticks):
+        tick = -1
+        while tick + 1 < tick_limit:
+            tick += 1
             t = round(tick * dt, 3)
-            x_m, y_m, h, speed, _, leg = self.path.state(t)
+            imu = []
+            if tick:
+                if self.control_active:
+                    fc.command(command, t - dt)  # Agent 4's last decision flies the next second
+                states = [fc.state(t - dt)[:4]]
+                for i in range(1, self.n_sub + 1):
+                    if fc.mode == RTB:
+                        fc.advance_rtb(t - dt + (i - 1) * dt / self.n_sub, dt / self.n_sub, est_offset)
+                    states.append(fc.state(t - dt + i * dt / self.n_sub)[:4])
+                imu = self.sensors.imu_samples(states)
+            x_m, y_m, h, speed, _, leg = fc.state(t)
             x, y = x_m / 1000.0, y_m / 1000.0
             vx, vy = speed * math.cos(h), speed * math.sin(h)
 
             condition = self._condition(tick, x, y)
             row = self._next_row(condition["recording"])
 
-            imu = []
-            if tick:
-                states = [self.path.state(t - dt + i * dt / self.n_sub)[:4] for i in range(self.n_sub + 1)]
-                imu = self.sensors.imu_samples(states)
             cn0_mean, gps_jammer = self._gps_cn0(tick, x_m, y_m)
             gps = self.sensors.gps(x_m, y_m, vx, vy, cn0_mean)
 
             events = []
+            if fc.mode != prev_mode:
+                if fc.mode == HOLD:
+                    events.append({"level": "warning", "source": "UAV",
+                                   "message": "Entering holding orbit (safe hover)" if fc.orbit else
+                                   "Holding on loiter orbit (safe hover)"})
+                elif fc.mode == RTB:
+                    events.append({"level": "critical", "source": "UAV", "message": "Turning for base (RTB)"})
+                elif prev_mode == HOLD:
+                    events.append({"level": "good", "source": "UAV", "message": "Holding orbit complete — rejoined route"})
+                prev_mode = fc.mode
+            if fc.arrived and end_tick is None:
+                events.append({"level": "good", "source": "UAV",
+                               "message": f"RTB complete — overhead base, true miss {fc.miss_m:.0f} m"})
+                end_tick = tick + int(round(20 / dt))
             if tick == 0:
                 events.append({"level": "info", "source": "MISSION", "message": f"Mission start · {s.name}"})
             key = (condition["kind"], condition.get("zone_id"),
@@ -233,6 +266,7 @@ class SimulationEngine:
             result = self.orchestrator.step({
                 "tick": tick, "t": t, "dt": dt, "link_row": row, "imu": imu, "gps": gps,
                 "link915": link_meas, "mission": self.mission, "condition": condition,
+                "decision_settings": s.decision.model_dump(),
             })
             events.extend(result["events"])
 
@@ -256,14 +290,30 @@ class SimulationEngine:
                 hold_err = math.hypot(hold_fix[0] - x_m, hold_fix[1] - y_m) if hold_fix else None
                 nav_truth = {"error_m": round(err, 2), "hold_error_m": None if hold_err is None else round(hold_err, 1)}
                 self.report.add_nav(t, nav, err, hold_err, gps_jam)
+                est_offset = (nav["x_km"] * 1000 - x_m, nav["y_km"] * 1000 - y_m)
 
+            decision = result["decision"]
+            command = decision.get("flight_command") or MISSION
+            self.report.add_decision(t, decision, fc.mode, comm, nav_truth)
             self.report.add(t, condition, alarm, row["noise_floor_mean"], 0 if tick == 0 else speed * dt / 1000)
+
+            if s.mode == "map":
+                if fc.mode == RTB:
+                    remaining = (end_tick - tick) if end_tick is not None else \
+                        math.ceil(fc.remaining_s(t, math.hypot(fc.gcs[0] - x_m, fc.gcs[1] - y_m)) / dt) + int(20 / dt)
+                else:
+                    remaining = math.ceil(fc.remaining_s(t) / dt)
+                total_est = min(s.max_ticks, tick + 1 + max(0, remaining))
+            else:
+                total_est = self.planned_ticks
 
             yield {
                 "type": "tick",
                 "tick": tick,
                 "t": t,
-                "progress": (tick + 1) / self.total_ticks,
+                "progress": (tick + 1) / total_est,
+                "total_ticks_est": total_est,
+                "flight": fc.info(t),
                 "uav": {"x": round(x, 4), "y": round(y, 4), "heading": round(compass_deg(h), 1),
                         "speed_mps": round(speed, 2),
                         "distance_to_gcs_km": round(math.hypot(x - gx, y - gy), 3), "segment": leg},
@@ -289,7 +339,11 @@ class SimulationEngine:
                 "events": [{**e, "t": t} for e in events],
             }
 
+            if s.mode == "map" and (fc.mission_finished(t) or (end_tick is not None and tick >= end_tick)):
+                break
+
         self.completed = True
+        self.report.finish_flight(fc, s.mode)
 
     def final_report(self):
         return self.report.build(self.orchestrator.board(), self.completed)

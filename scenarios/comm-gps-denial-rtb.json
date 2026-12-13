@@ -1,0 +1,41 @@
+{
+  "id": "comm-gps-denial-rtb",
+  "name": "Comm + GPS denial — RTB on INS",
+  "mode": "map",
+  "preset": true,
+  "description": "A barrage jammer that also denies GPS sits on the route. With the link lost and navigation on INS only, Agent 4 returns to base at once instead of holding blind; the UAV homes on its INS estimate and the miss distance at base is measured.",
+  "benign_recording": "data_benign_1.csv",
+  "uav_speed_kmh": 120,
+  "gcs": {
+    "x": 3,
+    "y": 8
+  },
+  "waypoints": [
+    {
+      "x": 3,
+      "y": 8
+    },
+    {
+      "x": 14,
+      "y": 8
+    },
+    {
+      "x": 26,
+      "y": 14
+    }
+  ],
+  "jammers": [
+    {
+      "id": "J1",
+      "label": "Barrage + GPS jammer",
+      "x": 18,
+      "y": 10,
+      "radius_km": 4.0,
+      "recording": "constant_jammer_gaussian_25db.csv",
+      "rf_mode": "barrage",
+      "jams_comm": true,
+      "jams_gps": true,
+      "gps_radius_km": 4.5
+    }
+  ]
+}

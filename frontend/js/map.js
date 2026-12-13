@@ -204,7 +204,43 @@ export class TacticalMap {
     }
   }
 
-  update({ x, y, heading, alarm, zoneId, gpsZoneId = null, linkState = null }) {
+  /** Agent 4 / flight overlays: holding orbit, RTB track, arrival marker. */
+  updateFlight(flight, decision) {
+    const o = this.layers.overlay;
+    o.innerHTML = "";
+    if (!flight || !this.scn) return;
+    const gx = this.scn.gcs.x, gy = this.sy(this.scn.gcs.y);
+    const holdC = flight.hold;
+    if (flight.mode === "HOLD" && holdC) {
+      el("circle", { cx: holdC.x, cy: this.sy(holdC.y), r: holdC.r_km, fill: "#fab219", "fill-opacity": 0.08,
+        stroke: "#fab219", "stroke-width": 2, "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke",
+        class: "hold-orbit" }, o);
+      const t = el("text", { x: holdC.x, y: this.sy(holdC.y) - holdC.r_km - 0.35, "text-anchor": "middle",
+        class: "map-label strong", style: "fill:#fab219" }, o);
+      const h = decision?.hold;
+      t.textContent = `SAFE HOLD${h ? ` ${Math.round(h.elapsed_s)}/${Math.round(h.timeout_s)} s` : ""}`;
+    }
+    if (flight.mode === "RTB") {
+      const r = flight.rtb || {};
+      if (!r.arrived && this.trail.length) {
+        const [ux, uy] = this.trail[this.trail.length - 1].split(",").map(Number);
+        el("line", { x1: ux, y1: uy, x2: gx, y2: gy, stroke: "#ff6b6b", "stroke-width": 2.2,
+          "stroke-dasharray": "8 5", "stroke-opacity": 0.9, "vector-effect": "non-scaling-stroke", class: "rtb-line" }, o);
+        const eta = decision?.rtb?.eta_s;
+        const t = el("text", { x: ux, y: uy - 1.05, "text-anchor": "middle",
+          class: "map-label strong", style: "fill:#ff6b6b" }, o);
+        t.textContent = `RTB${decision?.rtb?.distance_km != null ? ` · ${decision.rtb.distance_km.toFixed(1)} km` : ""}${eta != null ? ` · ETA ${Math.round(eta)} s` : ""}`;
+      }
+      if (r.arrived) {
+        el("circle", { cx: gx, cy: gy, r: 1.0, fill: "none", stroke: "#3ccf5a", "stroke-width": 2,
+          "vector-effect": "non-scaling-stroke" }, o);
+        const t = el("text", { x: gx + 1.2, y: gy - 0.9, class: "map-label strong", style: "fill:#3ccf5a" }, o);
+        t.textContent = `RTB COMPLETE · miss ${r.miss_m != null ? Math.round(r.miss_m) : "—"} m`;
+      }
+    }
+  }
+
+  update({ x, y, heading, alarm, zoneId, gpsZoneId = null, linkState = null, flightMode = "MISSION" }) {
     this.trail.push(`${x.toFixed(3)},${this.sy(y).toFixed(3)}`);
     if (this.trail.length > 4000) this.trail.shift();
 
@@ -228,7 +264,8 @@ export class TacticalMap {
     const g = el("g", { transform: `translate(${x} ${this.sy(y)}) rotate(${heading})` }, uav);
     if (alarm) el("circle", { r: 0.95, fill: "#d03b3b", "fill-opacity": 0.18, stroke: "#d03b3b", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke", class: "uav-alarm" }, g);
     el("circle", { r: 0.62, fill: "none", stroke: "#e6edf3", "stroke-opacity": 0.35, "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
-    el("path", { d: "M0 -0.55 L0.42 0.42 L0 0.2 L-0.42 0.42 Z", fill: "#e6edf3", stroke: "#0b1016", "stroke-width": 1.2,
+    const body = { HOLD: "#fab219", RTB: "#ff6b6b" }[flightMode] || "#e6edf3";
+    el("path", { d: "M0 -0.55 L0.42 0.42 L0 0.2 L-0.42 0.42 Z", fill: body, stroke: "#0b1016", "stroke-width": 1.2,
       "vector-effect": "non-scaling-stroke", filter: `url(#${this.svg.id}-glow)` }, g);
 
     this.svg.querySelectorAll(".zone").forEach((z) =>

@@ -327,6 +327,19 @@ export class TimelineStrip {
     this.request();
   }
 
+  /** Closed-loop runs change length (holds, return to base): resize, keeping what is drawn. */
+  setTotal(total) {
+    total = Math.max(1, total, this.head + 1);
+    if (total === this.total) return;
+    this.lanes = this.lanes.map((lane) => {
+      const next = lane.slice(0, total);
+      while (next.length < total) next.push(null);
+      return next;
+    });
+    this.total = total;
+    this.request();
+  }
+
   /** colors: one CSS colour (or null) per lane for this tick. */
   set(tick, colors) {
     if (tick >= this.total) return;

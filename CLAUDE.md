@@ -287,7 +287,11 @@ Select techniques based on research requirements and simulation capabilities.
 
 ## Agent 4 — Decision and Coordination Agent
 
-**Status: Planned.**
+**Status: v1 implemented and tested (2026-12-07). Full details and evaluation are in README.md under "Agent 4".**
+- **User decisions (2026-12-02):** Agent 4 actively flies the simulated UAV (HOLD = holding orbit, RTB steered on Agent 2's estimate); hold timeout 30 s, configurable per scenario; no battery model; hard safety rules first, then weighted severity; evaluated against 'always continue' and 'abort on alarm' baselines.
+- **Files:** `src/agents/decision_coordination.py` (agent + baseline policies), `src/simulation/flight.py` (closed-loop flight), `scripts/evaluate_decision.py` → `results/decision/`, `tests/test_decision.py` (19 tests).
+- **Rules (first match):** R1 RTB latching · R2 link lost + INS → RTB · R3 INS 95% bound > 150 m → RTB · R4 link lost / mitigations exhausted → HOLD, RTB after timeout · R5 GPS lost/degraded → continue on INS · R6 link degraded → continue (comm recovery) · R7 Agent 1 alarm only → continue, monitor · R8 continue. Severity score S = 0.45·link + 0.35·nav + 0.20·threat (LOW < 0.30 ≤ MEDIUM < 0.60 ≤ HIGH); weights set severity, rules set the action.
+- **Result (13 presets × 5 seeds):** missions completed 69% (always-continue 100%, abort-on-alarm 8%); unsafe exposure 0.09 s mean (always-continue 30.7 s); unnecessary aborts 17% (abort-on-alarm 62%); RTB reached base 100%, mean miss 3.1 m; reaction 0 s.
 
 ### Responsibility
 
@@ -1142,16 +1146,16 @@ Only report metrics that the implemented simulation can actually measure.
 | 7 | Improve and validate Agent 1 | Implemented and tested (v1, Experiment 4) |
 | 8 | Navigation Recovery Agent | Implemented and tested (v1 GPS/INS EKF, 2026-11-14) |
 | 9 | Communication Recovery Agent | Implemented and tested (v1, 915 MHz link, 2026-11-20) |
-| 10 | Decision and Coordination Agent | Pending |
+| 10 | Decision and Coordination Agent | Implemented and tested (v1, rules + weighted severity, closed-loop hold / RTB, 2026-12-07) |
 | 11 | Simulation environment | Implemented (2026-11-14): `src/simulation/`; scenario-driven replay of JamShield rows (map and timeline modes); tested |
-| 12 | Multi-agent integration | Framework implemented: `src/orchestration/` (adapter interface + orchestrator). Agent 1 live; Agents 2–4 OFFLINE adapters until built |
+| 12 | Multi-agent integration | Implemented: `src/orchestration/` (adapter interface + orchestrator). All four agents live; Agent 4's flight command closes the loop through `src/simulation/flight.py` |
 | 13 | System evaluation | Pending |
-| 14 | Dashboard/frontend integration | Implemented (2026-11-14): operations console (`src/backend/app.py` + `frontend/`, dark C2 style, scenario builder, after-action report) and Streamlit research dashboard (`dashboard/`). Extend as Agents 2–4 are built |
+| 14 | Dashboard/frontend integration | Implemented (2026-11-14): operations console (`src/backend/app.py` + `frontend/`, dark C2 style, scenario builder, after-action report) and Streamlit research dashboard (`dashboard/`). All four agents shown; Agent 4 decision panel, hold orbit / RTB track on the map, decision timeline lane, decision section in the after-action report (2026-12-07) |
 
 ### Operations console notes (2026-11-14)
 - Run: `venv\Scripts\python.exe -m src.backend.app` → http://localhost:8000. Tests: `tests/test_simulation.py`, `tests/test_backend.py`.
 - **User decisions:** Agents 2–4 shown **OFFLINE** until properly built (no placeholder logic); custom web app (FastAPI + vanilla JS, no build step); scenario builder supports **both** map and timeline modes.
-- **Adding a real agent later** (Agent 2 is done this way: `NavigationRecoveryAdapter`, which uses `spawn()` to give each run fresh filter state): implement an `AgentAdapter` subclass in `src/orchestration/agents.py` (`step(context) -> dict`) and replace its `OfflineAgent` in `default_agents()`. The console, engine and orchestrator need no other change. Agent 4's output replaces the "NO DECISION" panel.
+- **Adding a real agent later** (Agent 2 is done this way: `NavigationRecoveryAdapter`, which uses `spawn()` to give each run fresh filter state): implement an `AgentAdapter` subclass in `src/orchestration/agents.py` (`step(context) -> dict`) and replace its `OfflineAgent` in `default_agents()`. The console, engine and orchestrator need no other change. Agent 4 was added the same way (`DecisionCoordinationAdapter`); its output is the decision panel (no separate card on the board).
 - **Modelling choices (state them in reports):** notional km grid; link data = replayed JamShield rows (not RF propagation); jamming recordings start at a seeded random row unless `start_row` is set, because recordings begin before the jammer activates (e.g. reactive triangle NLOS idle for the first 935 rows).
 - Agent 1 runs in the console through a fast path that averages the per-tree probabilities directly. It is identical to `predict_proba` (verified on all rows; test `test_fast_agent1_path_matches_assess`) and takes about 4.5 ms per poll, against about 70 ms through `assess()`.
 | 15 | Research paper and final documentation | Pending |

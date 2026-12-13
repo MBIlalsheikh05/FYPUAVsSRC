@@ -2,6 +2,9 @@
 
 Multi-Agent Anti-Jamming System for UAV Communication. This is a simulation-based Final Year Project. Detailed project instructions and results are in `CLAUDE.md`.
 
+
+Running: venv\Scripts\python.exe -m src.backend.app
+
 ## Status
 
 | Component | Status |
@@ -9,9 +12,9 @@ Multi-Agent Anti-Jamming System for UAV Communication. This is a simulation-base
 | Agent 1: Jammer Detection | v1 implemented and tested |
 | Agent 2: Navigation Recovery | v1 implemented and tested (GPS/INS EKF) |
 | Agent 3: Secure Communication / Recovery | v1 implemented and tested (915 MHz link) |
-| Agent 4: Decision and Coordination | Planned |
+| Agent 4: Decision and Coordination | v1 implemented and tested (rules + weighted severity, closed-loop hold / RTB) |
 | Simulation environment | Implemented (scenario-driven replay of JamShield data; map and timeline modes) |
-| Multi-agent orchestration | Framework implemented; Agents 1–3 live, Agent 4 OFFLINE |
+| Multi-agent orchestration | Implemented; all four agents live, Agent 4 flies the simulated UAV (hold / return to base) |
 | Operations console | Implemented (FastAPI + web console with scenario builder) |
 | Research dashboard | Implemented (Streamlit): Agent 1 analysis pages |
 
@@ -65,7 +68,7 @@ Then open **http://localhost:8000**. This is a dark command-and-control style co
 - the UAV fly across a tactical map with jammer zones;
 - live link telemetry (noise floor, attack probability, SINR);
 - the agent status board;
-- the recovery-action panel;
+- the Agent-4 decision panel (action, severity, reasons, hold countdown, return-to-base ETA);
 - a ground-truth vs detection timeline;
 - the event log.
 
@@ -75,7 +78,7 @@ When the mission ends, an after-action report appears (exportable as JSON).
 - **Map mission:** place waypoints, the GCS and jammer zones, each zone with its own JamShield jamming recording, radius and replay start row.
 - **Timeline:** a sequence of benign and jamming phases while the UAV loiters.
 
-Scenarios are stored as JSON in `scenarios/`. The eleven built-in presets are read-only; use "Save as" to copy one. Each jammer zone can jam the **comm link**, **GPS** (with its own GPS radius), or both, and has a **915 MHz RF mode**: partial-band, random-hop, reactive follower or barrage. Timeline phases can be marked "GPS jammed".
+Scenarios are stored as JSON in `scenarios/`. The thirteen built-in presets are read-only; use "Save as" to copy one. Each jammer zone can jam the **comm link**, **GPS** (with its own GPS radius), or both, and has a **915 MHz RF mode**: partial-band, random-hop, reactive follower or barrage. Timeline phases can be marked "GPS jammed" and given an RF mode. Each scenario also sets Agent 4's **hold timeout** and **control mode**: *active* (Agent 4's HOLD / RTB commands fly the UAV) or *advisory* (it decides and explains, but the UAV keeps flying the plan).
 
 ### How the simulation works
 Each tick (default 1 s, one poll):
@@ -83,6 +86,7 @@ Each tick (default 1 s, one poll):
 2. The engine decides the comm-link condition: inside a comm-jammer zone or jamming phase, the jamming recording; otherwise the benign recording. It takes the next **real JamShield row** for that condition.
 3. It simulates **IMU samples (10 Hz)** and one **GPS epoch**. GPS signal strength (C/N0) drops near GPS jammers.
 4. The orchestrator runs Agent 1 → Agents 2 and 3 → Agent 4.
+5. Agent 3's radio settings and Agent 4's flight command (MISSION / HOLD / RTB) are applied for the next second (closed loop).
 
 ### Modelling notes
 - The map is a notional km grid, not real geography.
@@ -94,7 +98,7 @@ Each tick (default 1 s, one poll):
   - fewer than 4 satellites means no fix;
   - measurement noise grows as C/N0 falls.
 - **IMU and GPS errors are assumed typical consumer-grade MEMS and civil-GPS values.** Navigation is 2-D at constant altitude.
-- Agent 4 is **OFFLINE** until implemented. They produce no output, and the recovery panel reports "NO DECISION".
+- "Safe hover" is modelled as a **holding orbit** (radius v²/(g·tan 30°) ≈ 0.2 km at 120 km/h), because the airframe flies coordinated turns at cruise speed. Return to base steers on Agent 2's **estimated** position, so navigation error shows up as the miss distance at base. There is no battery model.
 
 ### Tests
 ```powershell
@@ -102,7 +106,62 @@ venv\Scripts\python.exe tests\test_navigation.py
 venv\Scripts\python.exe tests\test_communication.py
 venv\Scripts\python.exe tests\test_simulation.py
 venv\Scripts\python.exe tests\test_backend.py
+venv\Scripts\python.exe tests\test_decision.py
 ```
+
+## Agent 4: Decision & Coordination (v1)
+
+Specified in the FYP-I Progress Report (p.9): rule-based logic with weighted agent inputs, severity Low/Medium/High, response under 1 s, actions Continue / Hover / Return to Base, plus INS-only navigation. Code: `src/agents/decision_coordination.py`, closed-loop flight in `src/simulation/flight.py`.
+
+**Inputs** are agent outputs only. Its position is Agent 2's *estimate*, never the simulated truth.
+
+**Weighted severity.** Each agent's output becomes a hazard score from 0 to 1:
+- **link:** from Agent 3's link state, and never below the packet loss;
+- **navigation:** from Agent 2's mode and 95% error bound;
+- **threat:** Agent 1's attack probability, averaged over 5 s.
+
+S = 0.45·link + 0.35·nav + 0.20·threat gives LOW (< 0.30), MEDIUM or HIGH (≥ 0.60). HOLD is at least MEDIUM and RTB is HIGH. The weights set the **severity** shown to the operator. The **action** comes from the rules below.
+
+**Safety rules** (first match decides; every decision lists its rule and reasons):
+
+| Rule | Condition | Action |
+|---|---|---|
+| R1 | already returning | RETURN TO BASE (latching) |
+| R2 | link lost **and** navigation on INS only | RETURN TO BASE at once (holding blind is unsafe) |
+| R3 | INS 95% bound > 150 m | RETURN TO BASE |
+| R4 | link lost, or Agent 3 out of mitigations | SAFE HOLD; RTB if not restored within the hold timeout (30 s, per scenario) |
+| R5 | GPS lost / degraded, link OK | CONTINUE · INS-ONLY NAVIGATION |
+| R6 | link degraded / recovering | CONTINUE · COMM RECOVERY |
+| R7 | Agent 1 alarm only | CONTINUE · HEIGHTENED MONITORING (a single detector never aborts) |
+| R8 | otherwise | CONTINUE MISSION |
+
+A hold ends only after the link has been nominal for 5 s with PDR ≥ 90%. Lower-ranked "continue" actions must persist for 3 s before they replace a higher one.
+
+**Closed loop.** In *active* control:
+- **HOLD** flies a holding orbit tangent to the track. The UAV rejoins the route where it left it.
+- **RTB** steers to base on Agent 2's estimate and orbits overhead.
+
+**Evaluation** (`scripts/evaluate_decision.py` → `results/decision/`): 13 presets × 5 seeds. Agents 1–3, sensors, link and jammers are identical in every policy.
+
+| Policy | Missions completed | Unsafe exposure (mean s / runs) | Unnecessary aborts | RTB reached base | RTB miss at base |
+|---|---:|---:|---:|---:|---:|
+| Always continue (no coordination) | 100% | 30.7 s / 31% | 0% | — | — |
+| Abort on any Agent 1 alarm | 8% | 0 s / 0% | 62% | 75% | 3.3 m |
+| **Agent 4** | **69%** | **0.09 s / 9%** | **17%** | **100%** | **3.1 m** |
+
+- **Unsafe exposure** = seconds flying the mission while the link is LOST, or while the true navigation error exceeds 150 m.
+- **Unnecessary abort** = a hold or RTB in a run where "always continue" had no unsafe exposure on the same seed.
+- Agent 4 removes almost all unsafe exposure, and completes about 9× more missions than abort-on-alarm.
+- The residual 0.09 s is the one tick between Agent 3 declaring LOST and the hold taking effect. Decisions are made in the same tick (reaction 0 s).
+- **Sensitivity:** a 15 s hold timeout lowers completion to 57%, because some holds time out into RTB; 60 s matches 30 s. Changing the weights by ±0.1 changes no action, as expected, since actions are rule-driven.
+- Compute time per decision is under 1 ms single-threaded. The table's maximum of 56–145 ms was measured while 6 runs shared the CPU; it is still under the 1 s spec.
+
+**Limitations:**
+- Rules and thresholds are design choices, not learned.
+- The airframe is 2-D with no battery or endurance model.
+- "Hover" is a holding orbit.
+- RTB is not re-evaluated once committed.
+- Some aborts are conservative: about 17% of runs where the mission would have been safe.
 
 ## Agent 3: Secure Communication / Communication Recovery (v1)
 
@@ -222,11 +281,11 @@ agent.assess({
 
 ```text
 frontend/                  operations console UI (index.html, css/, js/)
-scenarios/                 scenario JSON files (5 read-only presets + operator scenarios)
+scenarios/                 scenario JSON files (13 read-only presets + operator scenarios)
 src/backend/               FastAPI server (REST + websocket) for the console
 src/simulation/            recordings catalogue, scenario models, engine, after-action metrics
-src/orchestration/         agent adapters (Agent 1 live, 2–4 offline) and orchestrator
-tests/                     simulation and backend tests
+src/orchestration/         agent adapters (all four agents) and orchestrator
+tests/                     navigation, communication, decision, simulation and backend tests
 dashboard/                 Streamlit research dashboard (app.py, common.py, views/)
 data/                      JamShield CSVs (never modified)
 models/                    jammer_detection_rf.joblib (baseline), jammer_detection_rf_noise_v1.joblib (v1)

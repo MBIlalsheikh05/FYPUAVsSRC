@@ -28,6 +28,17 @@ class ReportBuilder:
         self.comm_key_epoch = 1
         self.comm_outages = []
         self._comm_outage = None
+        # decision (Agent 4) and closed-loop flight outcome
+        self.dec_time = {}
+        self.dec_severity = {}
+        self.dec_log = []
+        self.dec_latency = []
+        self.dec_reaction = []
+        self._lost_onset = None
+        self._prev_action = None
+        self.unsafe_s = 0.0
+        self.rtb_t = None
+        self.flight = None
         # navigation (Agent 2)
         self.nav_errors = []
         self.nav_within = 0
@@ -96,6 +107,74 @@ class ReportBuilder:
             "max_channels_excluded": self.comm_max_excluded,
             "rekeys": self.comm_key_epoch - 1,
             "outages": self.comm_outages,
+        }
+
+    def add_decision(self, t, decision, flight_mode, comm, nav_truth, unsafe_error_m=150.0):
+        """Agent 4's decision this tick, and whether the UAV was flying the mission unsafely.
+
+        Unsafe exposure = seconds flying the mission route while the telemetry link is
+        LOST (Agent 3's measured state) or the true navigation error exceeds 150 m.
+        """
+        dt = self.scenario.tick_seconds
+        lost = bool(comm and comm["link_state"] == "LOST")
+        nav_bad = bool(nav_truth and nav_truth["error_m"] > unsafe_error_m)
+        if flight_mode == "MISSION" and (lost or nav_bad):
+            self.unsafe_s += dt
+        if decision.get("status") == "NO DECISION":
+            return
+        action = decision["action"]
+        lost = decision["inputs"]["link_lost"]  # LOST, or degraded with Agent 3 out of options
+        self.dec_time[action] = self.dec_time.get(action, 0.0) + dt
+        self.dec_severity[decision["severity"]] = self.dec_severity.get(decision["severity"], 0.0) + dt
+        self.dec_latency.append(decision["latency_ms"])
+        # reaction time: link effectively lost -> first HOLD / RTB decision
+        protective = action in ("HOLD", "RTB")
+        if lost and self._lost_onset is None and not protective and self._prev_action not in ("HOLD", "RTB"):
+            self._lost_onset = t
+        elif lost and self._lost_onset is None and protective and self._prev_action not in ("HOLD", "RTB"):
+            self.dec_reaction.append(0.0)
+        if self._lost_onset is not None and protective:
+            self.dec_reaction.append(t - self._lost_onset)
+            self._lost_onset = None
+        elif not lost:
+            self._lost_onset = None
+        if action == "RTB" and self.rtb_t is None:
+            self.rtb_t = t
+        if action != self._prev_action:
+            self.dec_log.append({"t": t, "action": action, "label": decision["label"],
+                                 "severity": decision["severity"], "rule": decision["rule"],
+                                 "reason": decision["reason"]})
+            self._prev_action = action
+
+    def finish_flight(self, fc, mode):
+        t = self._last_t
+        route_done = mode == "map" and fc.mode == "MISSION" and fc.mission_finished(t)
+        self.flight = {
+            "final_mode": fc.mode,
+            "mission_completed": route_done if mode == "map" else fc.mode != "RTB",
+            "holds": fc.holds,
+            "hold_time_s": self.dec_time.get("HOLD", 0.0),
+            "rtb": None if fc.mode != "RTB" else {
+                "decided_t": self.rtb_t, "arrived": fc.arrived, "arrived_t": fc.arrived_t,
+                "miss_m": fc.miss_m},
+        }
+
+    def _decision(self):
+        if not self.dec_time:
+            return None
+        lat = sorted(self.dec_latency)
+        return {
+            "time_by_action_s": self.dec_time,
+            "time_by_severity_s": self.dec_severity,
+            "decisions": self.dec_log,
+            "changes": max(0, len(self.dec_log) - 1),
+            "latency_ms_mean": sum(lat) / len(lat),
+            "latency_ms_max": lat[-1],
+            "reaction_s": self.dec_reaction,
+            "unsafe_exposure_s": self.unsafe_s,
+            "flight": self.flight,
+            "control": self.scenario.decision.control,
+            "hold_timeout_s": self.scenario.decision.hold_timeout_s,
         }
 
     def add_nav(self, t, nav, error_m, hold_error_m, gps_jammed_truth):
@@ -236,6 +315,7 @@ class ReportBuilder:
             "mean_detection_delay_s": sum(delays) / len(delays) if delays else None,
             "navigation": self._navigation(),
             "communication": self._communication(),
+            "decision": self._decision(),
             "agents": agent_board,
             "notes": [
                 "Link data is replayed from real JamShield recordings selected by scenario geometry; "
@@ -253,5 +333,10 @@ class ReportBuilder:
                 "modem measurements. 'Static radio' is the same link with no mitigation, under identical "
                 "conditions. Link encryption is simulated (state and re-keying only). Agent 1 is trained on "
                 "JamShield Wi-Fi data as a proxy for 915 MHz link-quality features.",
+                "Decision: Agent 4 is rule-based with weighted severity; in 'active' control its HOLD / RTB "
+                "commands fly the simulated UAV. 'Safe hover' is modelled as a holding orbit (the airframe "
+                "flies coordinated turns at cruise speed). RTB steers on Agent 2's estimated position, so "
+                "the miss distance at base reflects navigation error. 'Unsafe exposure' = seconds flying the "
+                "mission while the link is LOST or the true navigation error exceeds 150 m. No battery model.",
             ],
         }

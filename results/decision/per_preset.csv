@@ -1,0 +1,16 @@
+,mission_completed,mission_completed,mission_completed,mission_completed,mission_completed,mission_completed,mission_completed,unsafe_exposure_s,unsafe_exposure_s,unsafe_exposure_s,unsafe_exposure_s,unsafe_exposure_s,unsafe_exposure_s,unsafe_exposure_s
+variant,abort_on_alarm,agent4,agent4_comm+0.1,agent4_hold15,agent4_hold60,agent4_threat+0.1,always_continue,abort_on_alarm,agent4,agent4_comm+0.1,agent4_hold15,agent4_hold60,agent4_threat+0.1,always_continue
+preset,,,,,,,,,,,,,,
+barrage-link-loss,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,192.2
+clean-patrol,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+combined-threat-sweep,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,13.6
+comm-gps-denial-rtb,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,174.0
+constant-jammer-corridor,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+gps-denied-corridor,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+intermittent-reactive-threat,0.0,1.0,1.0,0.4,1.0,1.0,1.0,0.0,0.2,0.2,0.2,0.2,0.2,1.0
+multi-threat-sweep,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0
+partial-band-jamming,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+rapid-timeline-test,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+reactive-follower-jamming,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+short-link-loss-hold-resume,0.0,1.0,1.0,0.0,1.0,1.0,1.0,0.0,1.0,1.0,1.0,1.0,1.0,17.2
+timeline-gps-outage-test,0.0,1.0,1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
